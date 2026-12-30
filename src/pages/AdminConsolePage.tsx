@@ -57,6 +57,7 @@ import { AdminRolesSection } from '../components/admin/AdminRolesSection';
 import { AdminAuditSection } from '../components/admin/AdminAuditSection';
 import { AdminIssuesSection } from '../components/admin/AdminIssuesSection';
 import { AdminPlatformSection } from '../components/admin/AdminPlatformSection';
+import { AdminAiUsageSection } from '../components/admin/AdminAiUsageSection';
 import type {
   AdminDashboardMetrics,
   AdminUserDetail,
@@ -93,7 +94,8 @@ type AdminTab =
   | 'sources'
   | 'releases'
   | 'announcements'
-  | 'notifications';
+  | 'notifications'
+  | 'ai_usage';
 
 export const AdminConsolePage: React.FC<AdminConsolePageProps> = ({
   onDataChanged,
@@ -1102,7 +1104,8 @@ export const AdminConsolePage: React.FC<AdminConsolePageProps> = ({
       items: [
         { id: 'sync', label: `Upstream Sync${syncTelemetry ? ` (${syncTelemetry.activeCount})` : ''}`, icon: RefreshCw, visible: adminPermissions.manageRecruitments },
         { id: 'recruitments', label: `Recruitments (${recruitments.length})`, icon: FilePlus2, visible: adminPermissions.manageRecruitments },
-        { id: 'ai_extract', label: 'AI Extraction', icon: Sparkles, visible: adminPermissions.manageRecruitments },
+        { id: 'ai_extract', label: 'AI Extraction', icon: Sparkles, visible: isSuperAdmin },
+        { id: 'ai_usage', label: 'AI Usage Monitor', icon: Activity, visible: true },
         { id: 'exams', label: 'Exams & Results', icon: Calendar, visible: adminPermissions.manageRecruitments },
         { id: 'sources', label: `Sources (${sources.length})`, icon: Globe, visible: adminPermissions.manageSources },
       ],
@@ -1488,13 +1491,18 @@ export const AdminConsolePage: React.FC<AdminConsolePageProps> = ({
             </div>
           )}
 
-          {(tab === 'recruitments' || tab === 'ai_extract') && adminPermissions.manageRecruitments && (
+          {(tab === 'recruitments' || (tab === 'ai_extract' && isSuperAdmin)) && adminPermissions.manageRecruitments && (
             <div className="space-y-8">
-              {tab === 'ai_extract' && (
+              {tab === 'ai_extract' && isSuperAdmin && (
                 <div className="rounded-3xl bg-[#F3EEFF]/45 border border-[#D9C8FF] p-6 space-y-4">
-                  <h2 className="font-display text-lg font-bold text-[#211B35]">
-                    Extract Fields from Official Notice Text
-                  </h2>
+                  <div className="flex items-center justify-between gap-2">
+                    <h2 className="font-display text-lg font-bold text-[#211B35]">
+                      Extract Fields from Official Notice Text
+                    </h2>
+                    <span className="text-[11px] font-semibold text-[#7050D8]">
+                      Super Admin Only · Never Auto-Publishes
+                    </span>
+                  </div>
                   <input
                     type="url"
                     value={rawSourceUrl}
@@ -1890,6 +1898,16 @@ export const AdminConsolePage: React.FC<AdminConsolePageProps> = ({
               }}
               onRefreshAudit={() => {
                 if (adminPermissions.viewAuditLogs) void loadAuditLogs();
+              }}
+            />
+          )}
+
+          {tab === 'ai_usage' && (
+            <AdminAiUsageSection
+              authFetch={authFetch}
+              onErrorMessage={(m) => {
+                setMessage('');
+                setErrorMsg(m);
               }}
             />
           )}

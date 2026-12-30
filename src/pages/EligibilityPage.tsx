@@ -1,5 +1,5 @@
 import React, { useMemo, useState } from 'react';
-import { CheckCircle2, Info, Save, XCircle } from 'lucide-react';
+import { CheckCircle2, Info, Loader2, Save, Sparkles, XCircle } from 'lucide-react';
 import { EDUCATION_STREAMS, QUALIFICATIONS } from '../data/indianCatalog';
 import { calculateDetailedAge, CATEGORY_AGE_RELAXATION, evaluateEligibility } from '../lib/eligibility';
 import type { Recruitment, ReservationCategory, UserProfile } from '../types/govcareer';
@@ -282,6 +282,39 @@ export const EligibilityPage: React.FC<EligibilityPageProps> = ({
                       </div>
                     ))}
                   </div>
+                  <EligibilityAiExplainButton
+                    recTitle={rec.title}
+                    orgName={rec.orgName}
+                    status={
+                      result.status === 'eligible'
+                        ? 'eligible'
+                        : result.status === 'not_eligible'
+                        ? 'not_eligible'
+                        : result.status === 'potentially_eligible'
+                        ? 'potential'
+                        : 'needs_verification'
+                    }
+                    reasons={result.checks.map((c) => `${c.criterion}: ${c.detail}`)}
+                    requirements={{
+                      minQualification: rec.minQualification,
+                      qualificationDetail: rec.qualificationDetail,
+                      minAge: rec.minAge,
+                      maxAge: rec.maxAge,
+                      minMarksPercent: rec.minMarksPercent,
+                      experienceYears: rec.experienceYears,
+                      ageCutoffDate: rec.ageCutoffDate,
+                    }}
+                    candidate={{
+                      qualification,
+                      stream,
+                      marksPercent: marksPercent === '' ? undefined : Number(marksPercent),
+                      category,
+                      ageLabel: ageBreakdown
+                        ? `${ageBreakdown.years} yrs, ${ageBreakdown.months} mos, ${ageBreakdown.days} days`
+                        : undefined,
+                      experienceYears: Number(experienceYears) || 0,
+                    }}
+                  />
                 </div>
               ))}
             </div>
@@ -299,6 +332,78 @@ export const EligibilityPage: React.FC<EligibilityPageProps> = ({
           </p>
         </div>
       </div>
+    </div>
+  );
+};
+
+interface EligibilityAiExplainButtonProps {
+  recTitle: string;
+  orgName: string;
+  status: 'eligible' | 'not_eligible' | 'needs_verification' | 'potential';
+  reasons: string[];
+  requirements: Record<string, unknown>;
+  candidate: Record<string, unknown>;
+}
+
+const EligibilityAiExplainButton: React.FC<EligibilityAiExplainButtonProps> = ({
+  recTitle,
+  orgName,
+  status,
+  reasons,
+  requirements,
+  candidate,
+}) => {
+  const [loading, setLoading] = useState(false);
+  const [explanation, setExplanation] = useState('');
+  const [error, setError] = useState('');
+
+  const handleExplain = async (e: React.MouseEvent) => {
+    e.stopPropagation();
+    setLoading(true);
+    setError('');
+    try {
+      const res = await fetch('/api/ai/eligibility-explain', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          recruitmentTitle: recTitle,
+          orgName,
+          deterministicStatus: status,
+          reasons,
+          requirements,
+          candidate,
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || 'Unable to generate explanation.');
+      setExplanation(data.explanation || '');
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Unable to explain eligibility.');
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  return (
+    <div className="mt-3 pt-2.5 border-t border-[#7050D8]/10" onClick={(e) => e.stopPropagation()}>
+      <button
+        type="button"
+        onClick={handleExplain}
+        disabled={loading}
+        className="inline-flex items-center gap-1.5 text-[11px] font-semibold text-[#7050D8] hover:underline cursor-pointer disabled:opacity-60"
+      >
+        {loading ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Sparkles className="w-3.5 h-3.5" />}
+        {loading ? 'Explaining with Gemini…' : 'Explain this result with AI'}
+      </button>
+      {error && <p className="mt-1.5 text-[11px] text-[#B91C1C]">{error}</p>}
+      {explanation && (
+        <div className="mt-2 rounded-xl bg-[#F3EEFF]/55 border border-[#D9C8FF] p-3 text-xs text-[#211B35] whitespace-pre-wrap leading-relaxed">
+          {explanation}
+          <p className="mt-2 text-[10px] text-[#77718B]">
+            AI-generated explanation only — never overrides the deterministic rule check above.
+          </p>
+        </div>
+      )}
     </div>
   );
 };

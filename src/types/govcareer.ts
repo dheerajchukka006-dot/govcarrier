@@ -426,13 +426,14 @@ export interface AndroidAppRelease {
   fileName: string;
   signingVerified: boolean;
   signingCertSha256?: string;
-  status: 'pending_approval' | 'approved' | 'published' | 'rolled_back' | 'archived';
+  status: 'pending_approval' | 'approved' | 'published' | 'rejected' | 'rolled_back' | 'archived';
   downloadCount: number;
   storageBackend?: 's3' | 'gcs' | 'disk';
   storageKey?: string;
   binaryPresent?: boolean;
   uploadedBy: string;
   approvedBy?: string;
+  rejectedBy?: string;
   publishedBy?: string;
   publishedAt?: string;
   createdAt?: Timestamp | Date | string;

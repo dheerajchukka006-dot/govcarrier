@@ -10,7 +10,6 @@ import type {
 } from '../src/types/govcareer.ts';
 import {
   checkRateLimit,
-  getFirestoreDocRest,
   type VerifiedAdminContext,
 } from './adminApi.ts';
 import { isSafePublicUrl } from './upstreamSync.ts';
@@ -250,6 +249,53 @@ async function runEqualityQueryChecked(
   return { ok: true, status: res.status, items };
 }
 
+class FirestoreRestError extends Error {
+  status: number;
+  constructor(status: number, message: string) {
+    super(message);
+    this.name = 'FirestoreRestError';
+    this.status = status;
+  }
+}
+
+async function resolvePrivilegedFirestoreToken(verifiedCallerToken: string): Promise<{
+  token: string;
+  mode: 'service_account' | 'verified_user_token';
+}> {
+  if (hasServiceAccountCreds()) {
+    try {
+      const saToken = await getServiceAccountAccessToken('https://www.googleapis.com/auth/datastore');
+      if (saToken) return { token: saToken, mode: 'service_account' };
+    } catch (err) {
+      console.warn(
+        '[GovCareer] Service account datastore token unavailable; falling back to verified Super Admin ID token:',
+        err instanceof Error ? err.message : String(err)
+      );
+    }
+  }
+  return { token: verifiedCallerToken, mode: 'verified_user_token' };
+}
+
+async function getFirestoreDocStrict(
+  projectId: string,
+  databaseId: string,
+  relativePath: string,
+  token: string
+): Promise<Record<string, unknown> | null> {
+  const url = `${fsBase(projectId, databaseId)}/${relativePath.replace(/^\/+/, '')}`;
+  const res = await fetch(url, { headers: { Authorization: `Bearer ${token}` } });
+  if (res.status === 404) return null;
+  if (!res.ok) {
+    const txt = await res.text().catch(() => '');
+    throw new FirestoreRestError(
+      res.status,
+      `Firestore read failed (${res.status}) for ${relativePath}: ${txt.slice(0, 180)}`
+    );
+  }
+  const doc = (await res.json()) as { name: string; fields?: Record<string, FirestoreValue> };
+  return decDoc(doc);
+}
+
 async function listCollectionStrict(
   projectId: string,
   databaseId: string,
@@ -266,7 +312,10 @@ async function listCollectionStrict(
     const res = await fetch(url, { headers: { Authorization: `Bearer ${token}` } });
     if (!res.ok) {
       const txt = await res.text().catch(() => '');
-      throw new Error(`Firestore list failed (${res.status}) for ${collectionPath}: ${txt.slice(0, 180)}`);
+      throw new FirestoreRestError(
+        res.status,
+        `Firestore list failed (${res.status}) for ${collectionPath}: ${txt.slice(0, 180)}`
+      );
     }
     const data = (await res.json()) as {
       documents?: Array<{ name: string; fields?: Record<string, FirestoreValue> }>;
@@ -315,7 +364,7 @@ async function commitWrites(
   );
   if (!res.ok) {
     const txt = await res.text().catch(() => '');
-    throw new Error(`Firestore write failed (${res.status}): ${txt.slice(0, 180)}`);
+    throw new FirestoreRestError(res.status, `Firestore write failed (${res.status}): ${txt.slice(0, 180)}`);
   }
 }
 
@@ -711,18 +760,40 @@ export function registerPlatformRoutes(app: express.Express, opts: PlatformApiOp
   // =========================================================================
   // 3. Super Admin APK Release Management
   // =========================================================================
-  app.get('/api/admin/releases/storage-status', requireAdmin, (_req, res) => {
+  const respondFirestoreError = (res: express.Response, err: unknown, fallback: string): void => {
+    if (err instanceof FirestoreRestError) {
+      const httpStatus = err.status === 403 ? 403 : err.status === 404 ? 404 : 502;
+      res.status(httpStatus).json({ error: err.message });
+      return;
+    }
+    res.status(502).json({ error: err instanceof Error ? err.message : fallback });
+  };
+
+  app.get('/api/admin/releases/storage-status', requireAdmin, (req, res) => {
+    const auth = getCaller(req);
+    if (!auth.isSuperAdmin) {
+      res.status(403).json({ error: 'Only authorised Super Administrators may view APK storage diagnostics.' });
+      return;
+    }
     const status = getApkStorageStatus();
     res.json({
       ...status,
       downloadCountPersistence: hasServiceAccountCreds() ? 'firestore' : 'memory_only',
+      firestoreAuthMode: hasServiceAccountCreds() ? 'service_account' : 'verified_user_token',
     });
   });
 
   app.get('/api/admin/releases', requireAdmin, async (req, res) => {
     const auth = getCaller(req);
+    if (!auth.isSuperAdmin) {
+      res.status(403).json({
+        error: 'Only authorised Super Administrators may list all Android APK releases.',
+      });
+      return;
+    }
     try {
-      const fsReleases = await listCollectionStrict(projectId, databaseId, 'appReleases', auth.token);
+      const fsAuth = await resolvePrivilegedFirestoreToken(auth.token);
+      const fsReleases = await listCollectionStrict(projectId, databaseId, 'appReleases', fsAuth.token);
       const storageInfo = getApkStorageStatus();
 
       // Reconcile cache strictly with authoritative Firestore records
@@ -764,11 +835,10 @@ export function registerPlatformRoutes(app: express.Express, opts: PlatformApiOp
         websiteVersion: WEBSITE_VERSION,
         storageConfigured: storageInfo.durable || storageInfo.backend === 'disk',
         storageInfo,
+        firestoreAuthMode: fsAuth.mode,
       });
     } catch (err) {
-      res.status(502).json({
-        error: err instanceof Error ? err.message : 'Unable to load Android release history from Firestore.',
-      });
+      respondFirestoreError(res, err, 'Unable to load Android release history from Firestore.');
     }
   });
 
@@ -843,7 +913,8 @@ export function registerPlatformRoutes(app: express.Express, opts: PlatformApiOp
       };
 
       try {
-        await commitWrites(projectId, databaseId, auth.token, [
+        const fsAuth = await resolvePrivilegedFirestoreToken(auth.token);
+        await commitWrites(projectId, databaseId, fsAuth.token, [
           {
             update: {
               name: docName(projectId, databaseId, `appReleases/${releaseId}`),
@@ -888,25 +959,110 @@ export function registerPlatformRoutes(app: express.Express, opts: PlatformApiOp
         res.status(201).json({ ok: true, release, storageInfo: getApkStorageStatus() });
       } catch (err) {
         await deleteApkBinary(stored.backend, stored.storageKey);
-        res.status(502).json({ error: err instanceof Error ? err.message : 'Unable to save release metadata.' });
+        respondFirestoreError(res, err, 'Unable to save release metadata.');
       }
     }
   );
 
+  const ReleasePolicySchema = z.object({
+    minSupportedVersionCode: z.number().int().min(1).max(1000000000),
+    isMandatory: z.boolean(),
+  });
+
+  app.patch('/api/admin/releases/:id/policy', requireAdmin, async (req, res) => {
+    const auth = getCaller(req);
+    if (!auth.isSuperAdmin) {
+      res.status(403).json({
+        error: 'Only authorised Super Administrators may modify release version policy or mandatory update flags.',
+      });
+      return;
+    }
+    const id = String(req.params.id || '').trim();
+    if (!/^[a-zA-Z0-9_-]{1,128}$/.test(id)) {
+      res.status(400).json({ error: 'Invalid release ID.' });
+      return;
+    }
+    const parsed = ReleasePolicySchema.safeParse(req.body);
+    if (!parsed.success) {
+      res.status(400).json({ error: 'Provide valid minSupportedVersionCode (>= 1) and isMandatory boolean.' });
+      return;
+    }
+
+    try {
+      const fsAuth = await resolvePrivilegedFirestoreToken(auth.token);
+      const existingDoc = await getFirestoreDocStrict(projectId, databaseId, `appReleases/${id}`, fsAuth.token);
+      if (!existingDoc) {
+        res.status(404).json({ error: 'Release record not found.' });
+        return;
+      }
+      const release = existingDoc as unknown as AndroidAppRelease;
+      if (parsed.data.minSupportedVersionCode > release.versionCode) {
+        res.status(400).json({
+          error: `minSupportedVersionCode cannot exceed this release's versionCode (${release.versionCode}).`,
+        });
+        return;
+      }
+
+      await commitWrites(projectId, databaseId, fsAuth.token, [
+        {
+          update: {
+            name: docName(projectId, databaseId, `appReleases/${id}`),
+            fields: {
+              minSupportedVersionCode: encVal(parsed.data.minSupportedVersionCode),
+              isMandatory: encVal(parsed.data.isMandatory),
+            },
+          },
+          updateMask: { fieldPaths: ['minSupportedVersionCode', 'isMandatory'] },
+          updateTransforms: [{ fieldPath: 'updatedAt', setToServerValue: 'REQUEST_TIME' }],
+        },
+      ]);
+
+      const updated: AndroidAppRelease = {
+        ...release,
+        minSupportedVersionCode: parsed.data.minSupportedVersionCode,
+        isMandatory: parsed.data.isMandatory,
+      };
+      releaseCache.set(id, updated);
+      await refreshPublicCaches(projectId, databaseId, true);
+      await writeAudit(
+        projectId,
+        databaseId,
+        auth,
+        'APK_POLICY_UPDATE',
+        'appReleases',
+        id,
+        `Updated v${release.versionName} (${release.versionCode}) policy: minSupportedVersionCode=${parsed.data.minSupportedVersionCode}, isMandatory=${parsed.data.isMandatory}`
+      );
+      res.json({ ok: true, release: updated });
+    } catch (err) {
+      respondFirestoreError(res, err, 'Unable to update release policy.');
+    }
+  });
+
   app.post('/api/admin/releases/:id/:action', requireAdmin, async (req, res) => {
     const auth = getCaller(req);
     if (!auth.isSuperAdmin) {
-      res.status(403).json({ error: 'Only authorised Super Administrators may approve, publish, or roll back releases.' });
+      res.status(403).json({
+        error: 'Only authorised Super Administrators may approve, reject, publish, or roll back releases.',
+      });
       return;
     }
     const id = String(req.params.id || '').trim();
     const action = String(req.params.action || '').trim();
-    if (!/^[a-zA-Z0-9_-]{1,128}$/.test(id) || !['approve', 'publish', 'rollback'].includes(action)) {
+    if (!/^[a-zA-Z0-9_-]{1,128}$/.test(id) || !['approve', 'reject', 'publish', 'rollback'].includes(action)) {
       res.status(400).json({ error: 'Invalid release ID or action.' });
       return;
     }
 
-    const existingDoc = await getFirestoreDocRest(projectId, databaseId, auth.token, `appReleases/${id}`);
+    let fsAuth: { token: string; mode: 'service_account' | 'verified_user_token' };
+    let existingDoc: Record<string, unknown> | null;
+    try {
+      fsAuth = await resolvePrivilegedFirestoreToken(auth.token);
+      existingDoc = await getFirestoreDocStrict(projectId, databaseId, `appReleases/${id}`, fsAuth.token);
+    } catch (err) {
+      respondFirestoreError(res, err, 'Unable to read release record.');
+      return;
+    }
     if (!existingDoc) {
       res.status(404).json({ error: 'Release record not found.' });
       return;
@@ -920,10 +1076,23 @@ export function registerPlatformRoutes(app: express.Express, opts: PlatformApiOp
     let verifiedStorageKey = release.storageKey;
 
     if (action === 'approve') {
+      if (release.status !== 'pending_approval' && release.status !== 'rejected') {
+        res.status(400).json({ error: 'Only pending or rejected releases can be approved.' });
+        return;
+      }
       nextStatus = 'approved';
       patchFields.status = encVal('approved');
       patchFields.approvedBy = encVal(auth.email);
       maskPaths.push('approvedBy');
+    } else if (action === 'reject') {
+      if (release.status !== 'pending_approval' && release.status !== 'approved') {
+        res.status(400).json({ error: 'Only pending or approved (unpublished) releases can be rejected.' });
+        return;
+      }
+      nextStatus = 'rejected';
+      patchFields.status = encVal('rejected');
+      patchFields.rejectedBy = encVal(auth.email);
+      maskPaths.push('rejectedBy');
     } else if (action === 'publish') {
       if (release.status !== 'approved' && release.status !== 'rolled_back') {
         res.status(400).json({ error: 'Approve the release before publishing.' });
@@ -988,7 +1157,7 @@ export function registerPlatformRoutes(app: express.Express, opts: PlatformApiOp
         'appReleases',
         'status',
         { stringValue: 'published' },
-        auth.token
+        fsAuth.token
       );
       const otherIds = new Set<string>();
       for (const row of currentlyPublished.items) {
@@ -1012,7 +1181,7 @@ export function registerPlatformRoutes(app: express.Express, opts: PlatformApiOp
     }
 
     try {
-      await commitWrites(projectId, databaseId, auth.token, writes);
+      await commitWrites(projectId, databaseId, fsAuth.token, writes);
       for (const otherId of archivedIds) {
         const cached = releaseCache.get(otherId);
         if (cached) releaseCache.set(otherId, { ...cached, status: 'archived' });
@@ -1023,6 +1192,7 @@ export function registerPlatformRoutes(app: express.Express, opts: PlatformApiOp
         ...(verifiedStorageBackend ? { storageBackend: verifiedStorageBackend } : {}),
         ...(verifiedStorageKey ? { storageKey: verifiedStorageKey } : {}),
         ...(action === 'approve' ? { approvedBy: auth.email } : {}),
+        ...(action === 'reject' ? { rejectedBy: auth.email } : {}),
         ...(action === 'publish' ? { publishedBy: auth.email, publishedAt: nowIso, binaryPresent: true } : {}),
       };
       releaseCache.set(id, updated);
@@ -1038,7 +1208,7 @@ export function registerPlatformRoutes(app: express.Express, opts: PlatformApiOp
       );
       res.json({ ok: true, release: updated, archivedPrevious: archivedIds });
     } catch (err) {
-      res.status(502).json({ error: err instanceof Error ? err.message : 'Unable to update release.' });
+      respondFirestoreError(res, err, 'Unable to update release.');
     }
   });
 

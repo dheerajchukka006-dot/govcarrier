@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { CheckCircle2, FileCheck2, ShieldAlert, ShieldCheck, Wallet } from 'lucide-react';
+import { CheckCircle2, FileCheck2, FileText, Loader2, ShieldAlert, ShieldCheck, Sparkles, Wallet } from 'lucide-react';
 import { SEVENTH_CPC_LEVELS } from '../data/indianCatalog';
 import { checkRecruitmentAuthenticity, type AuthenticityReport } from '../lib/authenticity';
 
@@ -226,6 +226,156 @@ export const CareerToolsPage: React.FC = () => {
           </ul>
         </div>
       </div>
+
+      {/* AI Resume & Interview Assistant */}
+      <ResumeAssistantSection />
     </div>
+  );
+};
+
+interface ResumeAnalysisResult {
+  overallAssessment: string;
+  strengths: string[];
+  improvements: string[];
+  skillGaps: string[];
+  interviewQuestions: string[];
+  matchedOpportunities?: Array<{ id: string; orgName: string; title: string; category: string }>;
+  disclaimer?: string;
+}
+
+const ResumeAssistantSection: React.FC = () => {
+  const [targetRole, setTargetRole] = useState('Government / PSU / Technical Officer');
+  const [focus, setFocus] = useState<'analysis' | 'skill_gap' | 'role_match' | 'interview_prep'>('analysis');
+  const [resumeText, setResumeText] = useState('');
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState('');
+  const [result, setResult] = useState<ResumeAnalysisResult | null>(null);
+
+  const handleAnalyze = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (resumeText.trim().length < 40) return;
+    setLoading(true);
+    setError('');
+    setResult(null);
+    try {
+      const res = await fetch('/api/ai/resume-assistant', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          resumeText: resumeText.trim(),
+          targetRole: targetRole.trim(),
+          focus,
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || 'Resume analysis unavailable.');
+      setResult(data as ResumeAnalysisResult);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Unable to analyze resume.');
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  return (
+    <section className="elevated-card rounded-3xl p-6 sm:p-8 space-y-6">
+      <div className="flex items-center gap-3">
+        <div className="w-10 h-10 rounded-xl bg-[#F3EEFF] text-[#7050D8] flex items-center justify-center shrink-0">
+          <FileText className="w-5 h-5" />
+        </div>
+        <div>
+          <h2 className="font-display text-xl font-bold text-[#211B35]">
+            AI Resume, Skill-Gap & Interview Assistant
+          </h2>
+          <p className="text-xs text-[#77718B]">
+            Paste plain resume text to receive structured improvements, skill gaps, interview prep questions, and matching live roles.
+          </p>
+        </div>
+      </div>
+
+      <form onSubmit={handleAnalyze} className="space-y-3">
+        <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+          <input
+            value={targetRole}
+            onChange={(e) => setTargetRole(e.target.value)}
+            placeholder="Target Role"
+            className="h-10 px-3 rounded-xl bg-[#FAF9FD] border border-[#7050D8]/15 text-xs text-[#211B35] sm:col-span-2"
+          />
+          <select
+            value={focus}
+            onChange={(e) => setFocus(e.target.value as typeof focus)}
+            className="h-10 px-3 rounded-xl bg-[#FAF9FD] border border-[#7050D8]/15 text-xs text-[#211B35]"
+          >
+            <option value="analysis">Full Resume Analysis</option>
+            <option value="skill_gap">Skill-Gap Check</option>
+            <option value="role_match">Job-Role Matching</option>
+            <option value="interview_prep">Interview Preparation</option>
+          </select>
+        </div>
+        <textarea
+          rows={5}
+          required
+          value={resumeText}
+          onChange={(e) => setResumeText(e.target.value)}
+          placeholder="Paste your resume summary, education, projects, skills, and experience (min 40 characters)…"
+          className="w-full p-3.5 rounded-xl bg-[#FAF9FD] border border-[#7050D8]/15 text-xs text-[#211B35]"
+        />
+        <button
+          type="submit"
+          disabled={loading || resumeText.trim().length < 40}
+          className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl cta-violet text-white text-xs font-semibold cursor-pointer disabled:opacity-60"
+        >
+          {loading ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Sparkles className="w-3.5 h-3.5" />}
+          {loading ? 'Analyzing with Gemini…' : 'Analyze Resume'}
+        </button>
+      </form>
+
+      {error && (
+        <div className="rounded-xl bg-[#FEF2F2] border border-[#FECACA] p-3 text-xs text-[#B91C1C]">{error}</div>
+      )}
+
+      {result && (
+        <div className="pt-4 border-t border-[#7050D8]/12 space-y-4 text-xs">
+          <p className="text-sm text-[#211B35] leading-relaxed">{result.overallAssessment}</p>
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+            <div className="rounded-2xl bg-[#F0FDF4] border border-[#BBF7D0] p-4 space-y-1.5">
+              <h3 className="font-bold text-[#15803D]">Strengths</h3>
+              <ul className="list-disc list-inside space-y-1 text-[#211B35]">
+                {result.strengths.map((s, i) => <li key={i}>{s}</li>)}
+              </ul>
+            </div>
+            <div className="rounded-2xl bg-[#FAF9FD] border border-[#7050D8]/15 p-4 space-y-1.5">
+              <h3 className="font-bold text-[#7050D8]">Suggested Improvements</h3>
+              <ul className="list-disc list-inside space-y-1 text-[#211B35]">
+                {result.improvements.map((s, i) => <li key={i}>{s}</li>)}
+              </ul>
+            </div>
+            <div className="rounded-2xl bg-[#FEF3C7]/60 border border-[#FDE68A] p-4 space-y-1.5">
+              <h3 className="font-bold text-[#92400E]">Skill Gaps</h3>
+              <ul className="list-disc list-inside space-y-1 text-[#211B35]">
+                {result.skillGaps.map((s, i) => <li key={i}>{s}</li>)}
+              </ul>
+            </div>
+            <div className="rounded-2xl bg-[#F3EEFF]/60 border border-[#D9C8FF] p-4 space-y-1.5">
+              <h3 className="font-bold text-[#7050D8]">Interview Practice Questions</h3>
+              <ul className="list-disc list-inside space-y-1 text-[#211B35]">
+                {result.interviewQuestions.map((s, i) => <li key={i}>{s}</li>)}
+              </ul>
+            </div>
+          </div>
+          {result.matchedOpportunities && result.matchedOpportunities.length > 0 && (
+            <div className="space-y-1.5">
+              <h3 className="font-bold text-[#211B35]">Matched Live Openings</h3>
+              {result.matchedOpportunities.map((m) => (
+                <div key={m.id} className="rounded-xl bg-[#FAF9FD] border border-[#7050D8]/12 px-3 py-2 text-[#211B35]">
+                  <strong>{m.orgName}</strong> — {m.title} <span className="text-[#77718B]">({m.category})</span>
+                </div>
+              ))}
+            </div>
+          )}
+          {result.disclaimer && <p className="text-[11px] text-[#77718B]">{result.disclaimer}</p>}
+        </div>
+      )}
+    </section>
   );
 };

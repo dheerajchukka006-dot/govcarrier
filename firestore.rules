@@ -396,12 +396,13 @@ service cloud.firestore {
         && data.fileName is string && data.fileName.size() >= 4 && data.fileName.size() <= 160
         && data.signingVerified is bool
         && isOptionalString(data, 'signingCertSha256', 96)
-        && data.status in ['pending_approval', 'approved', 'published', 'rolled_back', 'archived']
+        && data.status in ['pending_approval', 'approved', 'published', 'rejected', 'rolled_back', 'archived']
         && isOptionalNumber(data, 'downloadCount', 0, 100000000)
-        && (!( 'storageBackend' in data ) || data.storageBackend in ['s3', 'gcs', 'disk'])
+        && (!('storageBackend' in data) || data.storageBackend in ['s3', 'gcs', 'disk'])
         && isOptionalString(data, 'storageKey', 300)
         && data.uploadedBy is string && data.uploadedBy.size() <= 180
         && isOptionalString(data, 'approvedBy', 180)
+        && isOptionalString(data, 'rejectedBy', 180)
         && isOptionalString(data, 'publishedBy', 180)
         && isOptionalString(data, 'publishedAt', 40)
         && data.createdAt is timestamp
@@ -767,8 +768,8 @@ service cloud.firestore {
     }
 
     match /appReleases/{releaseId} {
-      allow get: if isValidId(releaseId) && (existing().status == 'published' || isOperationalAdmin());
-      allow list: if existing().status == 'published' || isOperationalAdmin();
+      allow get: if isValidId(releaseId) && (isSuperAdmin() || existing().status == 'published');
+      allow list: if isSuperAdmin() || existing().status == 'published';
       allow create: if isValidId(releaseId) && isSuperAdmin()
         && isValidAppRelease(incoming())
         && incoming().id == releaseId

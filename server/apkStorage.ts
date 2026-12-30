@@ -94,7 +94,7 @@ function getGcsConfig(): GcsConfig | null {
   const clientEmail = (process.env.FIREBASE_CLIENT_EMAIL || '').trim();
   const rawKey = process.env.FIREBASE_PRIVATE_KEY || '';
   const privateKey = rawKey.replace(/\\n/g, '\n').trim();
-  const bucket = (process.env.APK_GCS_BUCKET || process.env.FIREBASE_STORAGE_BUCKET || '').trim();
+  const bucket = (process.env.APK_GCS_BUCKET || '').trim();
   if (!bucket || !clientEmail || !privateKey || !privateKey.includes('BEGIN PRIVATE KEY')) {
     return null;
   }

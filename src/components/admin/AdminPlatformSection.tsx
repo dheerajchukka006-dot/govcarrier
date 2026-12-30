@@ -6,11 +6,13 @@ import {
   Megaphone,
   RefreshCw,
   RotateCcw,
+  Save,
   Send,
   ShieldCheck,
   Smartphone,
   Trash2,
   Upload,
+  XCircle,
 } from 'lucide-react';
 import type {
   AndroidAppRelease,
@@ -71,6 +73,9 @@ export const AdminPlatformSection: React.FC<AdminPlatformSectionProps> = ({
   const [releaseNotes, setReleaseNotes] = useState('');
   const [uploading, setUploading] = useState(false);
   const [actionId, setActionId] = useState<string | null>(null);
+  const [policyDrafts, setPolicyDrafts] = useState<
+    Record<string, { minSupportedVersionCode: string; isMandatory: boolean }>
+  >({});
 
   // Announcement form state
   const [annTitle, setAnnTitle] = useState('');
@@ -99,12 +104,28 @@ export const AdminPlatformSection: React.FC<AdminPlatformSectionProps> = ({
       if (manifestRes.ok) setManifest((await manifestRes.json()) as SyncManifest);
 
       if (mode === 'releases') {
+        if (!isSuperAdmin) {
+          setReleases([]);
+          setStorageInfo(null);
+          return;
+        }
         const res = await authFetch('/api/admin/releases');
         const data = await res.json().catch(() => ({}));
         if (!res.ok) {
           throw new Error(data.error || `Unable to load Android release history (HTTP ${res.status}).`);
         }
-        setReleases(Array.isArray(data.items) ? (data.items as AndroidAppRelease[]) : []);
+        const loaded = Array.isArray(data.items) ? (data.items as AndroidAppRelease[]) : [];
+        setReleases(loaded);
+        setPolicyDrafts(() => {
+          const next: Record<string, { minSupportedVersionCode: string; isMandatory: boolean }> = {};
+          for (const rel of loaded) {
+            next[rel.id] = {
+              minSupportedVersionCode: String(rel.minSupportedVersionCode ?? 1),
+              isMandatory: Boolean(rel.isMandatory),
+            };
+          }
+          return next;
+        });
         if (data.storageInfo) {
           setStorageInfo(data.storageInfo);
         }
@@ -129,7 +150,7 @@ export const AdminPlatformSection: React.FC<AdminPlatformSectionProps> = ({
     } finally {
       setLoading(false);
     }
-  }, [authFetch, mode, onErrorMessage]);
+  }, [authFetch, isSuperAdmin, mode, onErrorMessage]);
 
   useEffect(() => {
     void loadData();
@@ -184,7 +205,10 @@ export const AdminPlatformSection: React.FC<AdminPlatformSectionProps> = ({
     }
   };
 
-  const handleReleaseAction = async (id: string, action: 'approve' | 'publish' | 'rollback') => {
+  const handleReleaseAction = async (
+    id: string,
+    action: 'approve' | 'reject' | 'publish' | 'rollback'
+  ) => {
     setActionId(`${id}:${action}`);
     onErrorMessage('');
     onSuccessMessage('');
@@ -194,11 +218,52 @@ export const AdminPlatformSection: React.FC<AdminPlatformSectionProps> = ({
       });
       const data = await res.json();
       if (!res.ok) throw new Error(data.error || `Unable to ${action} release.`);
-      onSuccessMessage(`Release ${id} ${action === 'rollback' ? 'rolled back' : `${action}d`}.`);
+      const pastTense =
+        action === 'rollback' ? 'rolled back' : action === 'reject' ? 'rejected' : `${action}d`;
+      onSuccessMessage(`Release ${id} ${pastTense}.`);
       await loadData();
       onRefreshAudit?.();
     } catch (err) {
       onErrorMessage(err instanceof Error ? err.message : `Unable to ${action} release.`);
+    } finally {
+      setActionId(null);
+    }
+  };
+
+  const handleSavePolicy = async (rel: AndroidAppRelease) => {
+    const draft = policyDrafts[rel.id] || {
+      minSupportedVersionCode: String(rel.minSupportedVersionCode ?? 1),
+      isMandatory: Boolean(rel.isMandatory),
+    };
+    const parsedMin = Number(draft.minSupportedVersionCode);
+    if (!Number.isInteger(parsedMin) || parsedMin < 1 || parsedMin > rel.versionCode) {
+      onErrorMessage(
+        `Minimum supported version code must be an integer between 1 and ${rel.versionCode}.`
+      );
+      return;
+    }
+    setActionId(`${rel.id}:policy`);
+    onErrorMessage('');
+    onSuccessMessage('');
+    try {
+      const res = await authFetch(`/api/admin/releases/${encodeURIComponent(rel.id)}/policy`, {
+        method: 'PATCH',
+        body: JSON.stringify({
+          minSupportedVersionCode: parsedMin,
+          isMandatory: draft.isMandatory,
+        }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(data.error || 'Unable to update release policy.');
+      onSuccessMessage(
+        `Updated policy for v${rel.versionName}: min code ${parsedMin}, ${
+          draft.isMandatory ? 'mandatory' : 'optional'
+        }.`
+      );
+      await loadData();
+      onRefreshAudit?.();
+    } catch (err) {
+      onErrorMessage(err instanceof Error ? err.message : 'Unable to update release policy.');
     } finally {
       setActionId(null);
     }
@@ -462,6 +527,7 @@ export const AdminPlatformSection: React.FC<AdminPlatformSectionProps> = ({
                   <tr>
                     <th className="py-3 px-4">Version</th>
                     <th className="py-3 px-4">Status</th>
+                    <th className="py-3 px-4">Update Policy</th>
                     <th className="py-3 px-4">Size</th>
                     <th className="py-3 px-4">SHA-256</th>
                     <th className="py-3 px-4">Downloads</th>
@@ -469,90 +535,167 @@ export const AdminPlatformSection: React.FC<AdminPlatformSectionProps> = ({
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-[#7050D8]/10">
-                  {releases.map((rel) => (
-                    <tr key={rel.id}>
-                      <td className="py-3 px-4">
-                        <p className="font-bold text-[#211B35] font-mono-num">
-                          v{rel.versionName} ({rel.versionCode})
-                        </p>
-                        <p className="text-[11px] text-[#77718B]">
-                          Min code {rel.minSupportedVersionCode} {rel.isMandatory ? '· Mandatory' : '· Optional'}
-                        </p>
-                      </td>
-                      <td className="py-3 px-4">
-                        <span
-                          className={`inline-flex items-center px-2 py-0.5 rounded-lg text-[11px] font-semibold capitalize ${
-                            rel.status === 'published'
-                              ? 'bg-[#DCFCE7] text-[#15803D]'
-                              : rel.status === 'approved'
-                              ? 'bg-[#F3EEFF] text-[#7050D8]'
-                              : rel.status === 'rolled_back'
-                              ? 'bg-[#FEF2F2] text-[#B91C1C]'
-                              : 'bg-[#FAF9FD] text-[#77718B]'
-                          }`}
-                        >
-                          {rel.status.replace('_', ' ')}
-                        </span>
-                        {rel.binaryPresent === false ? (
-                          <p className="text-[10px] font-semibold text-[#B91C1C] mt-1">
-                            Binary missing — re-upload required
+                  {releases.map((rel) => {
+                    const draft = policyDrafts[rel.id] || {
+                      minSupportedVersionCode: String(rel.minSupportedVersionCode ?? 1),
+                      isMandatory: Boolean(rel.isMandatory),
+                    };
+                    const policyDirty =
+                      Number(draft.minSupportedVersionCode) !== rel.minSupportedVersionCode ||
+                      draft.isMandatory !== Boolean(rel.isMandatory);
+
+                    return (
+                      <tr key={rel.id}>
+                        <td className="py-3 px-4">
+                          <p className="font-bold text-[#211B35] font-mono-num">
+                            v{rel.versionName} ({rel.versionCode})
                           </p>
-                        ) : (
-                          <p className="text-[10px] text-[#77718B] mt-1">
-                            {rel.storageBackend === 's3'
-                              ? 'Stored in S3/R2'
-                              : rel.storageBackend === 'gcs'
-                              ? 'Stored in GCS'
-                              : 'Stored on server disk'}
+                          <p className="text-[11px] text-[#77718B]">
+                            Min code {rel.minSupportedVersionCode} {rel.isMandatory ? '· Mandatory' : '· Optional'}
                           </p>
-                        )}
-                      </td>
-                      <td className="py-3 px-4 font-mono-num text-[#77718B]">{formatBytes(rel.fileSizeBytes)}</td>
-                      <td className="py-3 px-4 font-mono-num text-[10px] text-[#77718B]">
-                        {rel.sha256.slice(0, 14)}…
-                      </td>
-                      <td className="py-3 px-4 font-mono-num text-[#211B35]">{rel.downloadCount || 0}</td>
-                      <td className="py-3 px-4 text-right space-x-2 whitespace-nowrap">
-                        {isSuperAdmin && rel.status === 'pending_approval' && (
-                          <button
-                            type="button"
-                            disabled={actionId === `${rel.id}:approve`}
-                            onClick={() => void handleReleaseAction(rel.id, 'approve')}
-                            className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-[#F3EEFF] text-[#7050D8] font-semibold cursor-pointer disabled:opacity-50"
+                        </td>
+                        <td className="py-3 px-4">
+                          <span
+                            className={`inline-flex items-center px-2 py-0.5 rounded-lg text-[11px] font-semibold capitalize ${
+                              rel.status === 'published'
+                                ? 'bg-[#DCFCE7] text-[#15803D]'
+                                : rel.status === 'approved'
+                                ? 'bg-[#F3EEFF] text-[#7050D8]'
+                                : rel.status === 'rolled_back' || rel.status === 'rejected'
+                                ? 'bg-[#FEF2F2] text-[#B91C1C]'
+                                : 'bg-[#FAF9FD] text-[#77718B]'
+                            }`}
                           >
-                            <ShieldCheck className="w-3.5 h-3.5" />
-                            Approve
-                          </button>
-                        )}
-                        {isSuperAdmin && (rel.status === 'approved' || rel.status === 'rolled_back') && (
-                          <button
-                            type="button"
-                            disabled={actionId === `${rel.id}:publish`}
-                            onClick={() => void handleReleaseAction(rel.id, 'publish')}
-                            className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg cta-violet text-white font-semibold cursor-pointer disabled:opacity-50"
-                          >
-                            <CheckCircle2 className="w-3.5 h-3.5" />
-                            Publish
-                          </button>
-                        )}
-                        {isSuperAdmin && rel.status === 'published' && (
-                          <button
-                            type="button"
-                            disabled={actionId === `${rel.id}:rollback`}
-                            onClick={() => void handleReleaseAction(rel.id, 'rollback')}
-                            className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-[#FEF2F2] text-[#B91C1C] font-semibold cursor-pointer disabled:opacity-50"
-                          >
-                            <RotateCcw className="w-3.5 h-3.5" />
-                            Rollback
-                          </button>
-                        )}
-                      </td>
-                    </tr>
-                  ))}
+                            {rel.status.replace('_', ' ')}
+                          </span>
+                          {rel.binaryPresent === false ? (
+                            <p className="text-[10px] font-semibold text-[#B91C1C] mt-1">
+                              Binary missing — re-upload required
+                            </p>
+                          ) : (
+                            <p className="text-[10px] text-[#77718B] mt-1">
+                              {rel.storageBackend === 's3'
+                                ? 'Stored in S3/R2'
+                                : rel.storageBackend === 'gcs'
+                                ? 'Stored in GCS'
+                                : 'Stored on server disk'}
+                            </p>
+                          )}
+                        </td>
+                        <td className="py-3 px-4">
+                          {isSuperAdmin ? (
+                            <div className="flex flex-wrap items-center gap-2">
+                              <label className="inline-flex items-center gap-1 text-[11px] text-[#77718B]">
+                                <span>Min</span>
+                                <input
+                                  type="number"
+                                  min={1}
+                                  max={rel.versionCode}
+                                  aria-label={`Minimum supported version code for ${rel.versionName}`}
+                                  value={draft.minSupportedVersionCode}
+                                  onChange={(e) =>
+                                    setPolicyDrafts((prev) => ({
+                                      ...prev,
+                                      [rel.id]: { ...draft, minSupportedVersionCode: e.target.value },
+                                    }))
+                                  }
+                                  className="w-14 h-7 px-1.5 rounded-lg bg-[#FAF9FD] border border-[#7050D8]/15 text-[11px] font-mono-num text-[#211B35]"
+                                />
+                              </label>
+                              <label className="inline-flex items-center gap-1 text-[11px] text-[#211B35] cursor-pointer">
+                                <input
+                                  type="checkbox"
+                                  checked={draft.isMandatory}
+                                  onChange={(e) =>
+                                    setPolicyDrafts((prev) => ({
+                                      ...prev,
+                                      [rel.id]: { ...draft, isMandatory: e.target.checked },
+                                    }))
+                                  }
+                                  className="rounded border-[#D9C8FF] text-[#7050D8]"
+                                />
+                                Mandatory
+                              </label>
+                              <button
+                                type="button"
+                                disabled={!policyDirty || actionId === `${rel.id}:policy`}
+                                onClick={() => void handleSavePolicy(rel)}
+                                className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-[#F3EEFF] text-[#7050D8] font-semibold cursor-pointer disabled:opacity-40"
+                              >
+                                {actionId === `${rel.id}:policy` ? (
+                                  <Loader2 className="w-3 h-3 animate-spin" />
+                                ) : (
+                                  <Save className="w-3 h-3" />
+                                )}
+                                Save
+                              </button>
+                            </div>
+                          ) : (
+                            <span className="text-[11px] text-[#77718B]">
+                              Min {rel.minSupportedVersionCode} · {rel.isMandatory ? 'Mandatory' : 'Optional'}
+                            </span>
+                          )}
+                        </td>
+                        <td className="py-3 px-4 font-mono-num text-[#77718B]">{formatBytes(rel.fileSizeBytes)}</td>
+                        <td className="py-3 px-4 font-mono-num text-[10px] text-[#77718B]">
+                          {rel.sha256.slice(0, 14)}…
+                        </td>
+                        <td className="py-3 px-4 font-mono-num text-[#211B35]">{rel.downloadCount || 0}</td>
+                        <td className="py-3 px-4 text-right space-x-2 whitespace-nowrap">
+                          {isSuperAdmin && rel.status === 'pending_approval' && (
+                            <button
+                              type="button"
+                              disabled={actionId === `${rel.id}:approve`}
+                              onClick={() => void handleReleaseAction(rel.id, 'approve')}
+                              className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-[#F3EEFF] text-[#7050D8] font-semibold cursor-pointer disabled:opacity-50"
+                            >
+                              <ShieldCheck className="w-3.5 h-3.5" />
+                              Approve
+                            </button>
+                          )}
+                          {isSuperAdmin && (rel.status === 'pending_approval' || rel.status === 'approved') && (
+                            <button
+                              type="button"
+                              disabled={actionId === `${rel.id}:reject`}
+                              onClick={() => void handleReleaseAction(rel.id, 'reject')}
+                              className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-[#FEF2F2] text-[#B91C1C] font-semibold cursor-pointer disabled:opacity-50"
+                            >
+                              <XCircle className="w-3.5 h-3.5" />
+                              Reject
+                            </button>
+                          )}
+                          {isSuperAdmin && (rel.status === 'approved' || rel.status === 'rolled_back') && (
+                            <button
+                              type="button"
+                              disabled={actionId === `${rel.id}:publish`}
+                              onClick={() => void handleReleaseAction(rel.id, 'publish')}
+                              className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg cta-violet text-white font-semibold cursor-pointer disabled:opacity-50"
+                            >
+                              <CheckCircle2 className="w-3.5 h-3.5" />
+                              Publish
+                            </button>
+                          )}
+                          {isSuperAdmin && rel.status === 'published' && (
+                            <button
+                              type="button"
+                              disabled={actionId === `${rel.id}:rollback`}
+                              onClick={() => void handleReleaseAction(rel.id, 'rollback')}
+                              className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-[#FEF2F2] text-[#B91C1C] font-semibold cursor-pointer disabled:opacity-50"
+                            >
+                              <RotateCcw className="w-3.5 h-3.5" />
+                              Rollback
+                            </button>
+                          )}
+                        </td>
+                      </tr>
+                    );
+                  })}
                   {releases.length === 0 && (
                     <tr>
-                      <td colSpan={6} className="py-8 text-center text-[#77718B]">
-                        No Android APK releases uploaded yet. Compile a signed release from <span className="font-mono-num">/android</span> in Android Studio, then upload it above.
+                      <td colSpan={7} className="py-8 text-center text-[#77718B]">
+                        {!isSuperAdmin
+                          ? 'Only authorised Super Administrators can view full release history and manage APK builds.'
+                          : <>No Android APK releases uploaded yet. Compile a signed release from <span className="font-mono-num">/android</span> in Android Studio, then upload it above.</>}
                       </td>
                     </tr>
                   )}

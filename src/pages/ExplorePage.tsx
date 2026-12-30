@@ -1,5 +1,5 @@
 import React, { useMemo, useState } from 'react';
-import { ArrowLeftRight, Filter, RotateCcw, Search, X } from 'lucide-react';
+import { ArrowLeftRight, Filter, Loader2, RotateCcw, Search, Sparkles, X } from 'lucide-react';
 import {
   INDIAN_STATES_AND_UTS,
   QUALIFICATIONS,
@@ -56,6 +56,51 @@ export const ExplorePage: React.FC<ExplorePageProps> = ({
   const [sortBy, setSortBy] = useState<'latest' | 'deadline' | 'vacancies'>('latest');
   const [compareIds, setCompareIds] = useState<string[]>([]);
   const [showCompare, setShowCompare] = useState(false);
+
+  // Natural-language AI Search state (strictly grounded on live published records)
+  const [aiQuery, setAiQuery] = useState('');
+  const [aiLoading, setAiLoading] = useState(false);
+  const [aiError, setAiError] = useState('');
+  const [aiSummary, setAiSummary] = useState('');
+  const [aiMatches, setAiMatches] = useState<Record<string, string> | null>(null);
+
+  const runAiSearch = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (aiQuery.trim().length < 3) return;
+    setAiLoading(true);
+    setAiError('');
+    setAiSummary('');
+    try {
+      const res = await fetch('/api/ai/search', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          query: aiQuery.trim(),
+          qualification: qualification || profile?.highestQualification || undefined,
+          state: state || profile?.state || undefined,
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || 'AI search unavailable.');
+      const map: Record<string, string> = {};
+      for (const m of Array.isArray(data.matches) ? data.matches : []) {
+        if (m && typeof m.id === 'string') map[m.id] = String(m.reason || '');
+      }
+      setAiMatches(map);
+      setAiSummary(data.summary || '');
+    } catch (err) {
+      setAiError(err instanceof Error ? err.message : 'AI search failed.');
+    } finally {
+      setAiLoading(false);
+    }
+  };
+
+  const clearAiSearch = () => {
+    setAiQuery('');
+    setAiMatches(null);
+    setAiSummary('');
+    setAiError('');
+  };
 
   const availableCategories = useMemo(() => {
     const set = new Set<string>(RECRUITMENT_CATEGORIES.map((c) => c.id));
@@ -133,6 +178,9 @@ export const ExplorePage: React.FC<ExplorePageProps> = ({
           .some((field) => String(field).toLowerCase().includes(kw))
       );
     }
+    if (aiMatches) {
+      list = list.filter((r) => r.id in aiMatches);
+    }
     if (sortBy === 'vacancies') {
       list.sort((a, b) => (b.vacancies || 0) - (a.vacancies || 0));
     } else if (sortBy === 'deadline') {
@@ -141,7 +189,7 @@ export const ExplorePage: React.FC<ExplorePageProps> = ({
       );
     }
     return list;
-  }, [scopedRecruitments, viewMode, category, sector, state, qualification, statusFilter, keyword, sortBy]);
+  }, [scopedRecruitments, viewMode, category, sector, state, qualification, statusFilter, keyword, sortBy, aiMatches]);
 
   const compareItems = recruitments.filter((r) => compareIds.includes(r.id));
 
@@ -242,6 +290,45 @@ export const ExplorePage: React.FC<ExplorePageProps> = ({
             <option value="vacancies">Sort: Highest Vacancies</option>
           </select>
         </div>
+
+        {/* AI Natural-Language Search */}
+        <form onSubmit={runAiSearch} className="pt-2 border-t border-[#7050D8]/10 flex flex-col sm:flex-row gap-2.5">
+          <div className="relative flex-1">
+            <Sparkles className="w-4 h-4 text-[#7050D8] absolute left-3.5 top-1/2 -translate-y-1/2" />
+            <input
+              type="text"
+              value={aiQuery}
+              onChange={(e) => setAiQuery(e.target.value)}
+              placeholder='Ask AI search: e.g. "B.Tech CS roles in PSU or Defence closing soon"'
+              className="w-full h-10 pl-10 pr-4 rounded-xl bg-[#F3EEFF]/50 border border-[#D9C8FF] text-xs text-[#211B35] focus:outline-none focus:ring-2 focus:ring-[#8565F5]/40"
+            />
+          </div>
+          <div className="flex items-center gap-2">
+            <button
+              type="submit"
+              disabled={aiLoading || aiQuery.trim().length < 3}
+              className="h-10 px-4 rounded-xl cta-violet text-white text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-60 whitespace-nowrap"
+            >
+              {aiLoading ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Sparkles className="w-3.5 h-3.5" />}
+              {aiLoading ? 'Matching…' : 'AI Match'}
+            </button>
+            {aiMatches && (
+              <button
+                type="button"
+                onClick={clearAiSearch}
+                className="h-10 px-3 rounded-xl bg-white border border-[#7050D8]/15 text-xs font-semibold text-[#77718B] cursor-pointer"
+              >
+                Clear AI
+              </button>
+            )}
+          </div>
+        </form>
+        {aiError && <p className="text-xs text-[#B91C1C]">{aiError}</p>}
+        {aiSummary && (
+          <div className="rounded-xl bg-[#F3EEFF]/60 border border-[#D9C8FF] px-3.5 py-2.5 text-xs text-[#211B35]">
+            <span className="font-semibold text-[#7050D8]">AI Search (live records only):</span> {aiSummary}
+          </div>
+        )}
 
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-6 gap-2.5">
           <select
