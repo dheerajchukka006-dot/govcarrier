@@ -1,0 +1,129 @@
+@import "tailwindcss";
+
+@theme {
+  --font-display: "Plus Jakarta Sans", system-ui, -apple-system, sans-serif;
+  --font-body: "DM Sans", system-ui, -apple-system, sans-serif;
+  --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, monospace;
+
+  --color-lavender-primary: #B69AFF;
+  --color-lavender-soft: #D9C8FF;
+  --color-lavender-pale: #F3EEFF;
+  --color-violet-deep: #7050D8;
+  --color-violet-electric: #8565F5;
+  --color-surface-neutral: #FAF9FD;
+  --color-ink-dark: #211B35;
+  --color-ink-muted: #77718B;
+}
+
+@layer base {
+  html {
+    font-family: var(--font-body);
+    color: #211B35;
+    background-color: #FAF9FD;
+    scroll-behavior: smooth;
+    -webkit-tap-highlight-color: transparent;
+  }
+
+  h1, h2, h3, h4, h5, h6 {
+    font-family: var(--font-display);
+    text-wrap: balance;
+  }
+
+  body {
+    overflow-x: hidden;
+  }
+}
+
+.font-display {
+  font-family: var(--font-display);
+}
+
+.font-mono-num {
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+}
+
+/* Atmospheric lavender hero mesh */
+.lavender-atmosphere {
+  background:
+    radial-gradient(65% 55% at 15% 10%, rgba(182, 154, 255, 0.36) 0%, rgba(243, 238, 255, 0) 68%),
+    radial-gradient(55% 60% at 88% 18%, rgba(133, 101, 245, 0.24) 0%, rgba(217, 200, 255, 0.08) 52%, rgba(250, 249, 253, 0) 78%),
+    radial-gradient(45% 45% at 50% 95%, rgba(217, 200, 255, 0.32) 0%, rgba(250, 249, 253, 0) 75%),
+    linear-gradient(180deg, #F4F0FF 0%, #FAF9FD 65%, #FFFFFF 100%);
+}
+
+.glass-panel {
+  background: rgba(255, 255, 255, 0.78);
+  backdrop-filter: blur(18px);
+  -webkit-backdrop-filter: blur(18px);
+  border: 1px solid rgba(182, 154, 255, 0.26);
+  box-shadow: 0 18px 48px -24px rgba(112, 80, 216, 0.18), 0 2px 10px rgba(33, 27, 53, 0.03);
+}
+
+.glass-subtle {
+  background: rgba(255, 255, 255, 0.65);
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+  border: 1px solid rgba(112, 80, 216, 0.12);
+}
+
+.elevated-card {
+  background: #FFFFFF;
+  border: 1px solid rgba(112, 80, 216, 0.11);
+  box-shadow: 0 10px 30px -18px rgba(33, 27, 53, 0.08);
+  transition: transform 200ms cubic-bezier(0.16, 1, 0.3, 1),
+              box-shadow 200ms cubic-bezier(0.16, 1, 0.3, 1),
+              border-color 200ms cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+.elevated-card:hover {
+  transform: translateY(-2px);
+  border-color: rgba(133, 101, 245, 0.34);
+  box-shadow: 0 20px 44px -22px rgba(112, 80, 216, 0.22);
+}
+
+.cta-violet {
+  background: linear-gradient(135deg, #7050D8 0%, #8565F5 100%);
+  box-shadow: 0 10px 26px -10px rgba(112, 80, 216, 0.55);
+  transition: transform 180ms cubic-bezier(0.16, 1, 0.3, 1),
+              box-shadow 180ms cubic-bezier(0.16, 1, 0.3, 1),
+              filter 180ms ease;
+}
+
+.cta-violet:hover {
+  filter: brightness(1.04);
+  box-shadow: 0 14px 32px -10px rgba(112, 80, 216, 0.65);
+}
+
+.cta-violet:active {
+  transform: scale(0.985);
+}
+
+.pb-safe {
+  padding-bottom: max(env(safe-area-inset-bottom), 0.5rem);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}
+
+/* Clean custom scrollbar */
+::-webkit-scrollbar {
+  width: 8px;
+  height: 8px;
+}
+::-webkit-scrollbar-track {
+  background: #FAF9FD;
+}
+::-webkit-scrollbar-thumb {
+  background: #D9C8FF;
+  border-radius: 9999px;
+}
+::-webkit-scrollbar-thumb:hover {
+  background: #B69AFF;
+}

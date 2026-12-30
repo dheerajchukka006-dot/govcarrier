@@ -1,0 +1,1905 @@
+
+# GOVCAREER
+## Complete Full-Stack Development Master Prompt
+
+**Brand:** GovCareer  
+**Tagline:** Every Opportunity. Every Career. One Platform.  
+**Product category:** India-wide Government Recruitment Intelligence Platform  
+**Development objective:** Build a complete, production-ready recruitment intelligence ecosystem from scratch, including website, backend, database, automated recruitment monitoring, administration, PWA and native Android application.
+
+---
+
+# MASTER INSTRUCTION
+
+Act as a principal software architect, senior full-stack engineer, database architect, AI integration engineer, cybersecurity engineer, UI/UX designer, DevOps engineer and native Android developer.
+
+Build GovCareer as a real, scalable, secure and fully functional product.
+
+This is not a landing-page project, static prototype, UI demonstration, mock dashboard or sample job portal.
+
+I want an actual production-oriented application with functioning backend services, persistent database, authentication, recruitment processing, official source monitoring, candidate features, administrative controls, notifications, testing and deployment.
+
+Do not stop after planning or generating a visual prototype. Implement the application, connect every module, test actual functionality, fix errors and prepare it for production deployment.
+
+## NON-NEGOTIABLE DEVELOPMENT RULES
+
+1. Develop a clean project from scratch with a properly structured architecture.
+2. Do not blindly copy or reproduce an old incomplete implementation.
+3. Reuse existing assets or useful business logic only after verifying their quality and compatibility.
+4. Do not introduce fake recruitment records, fake statistics, fabricated organisations or sample notifications into production.
+5. Never use hardcoded frontend arrays as a substitute for backend data.
+6. Every displayed recruitment record must come from the database and have a traceable source.
+7. Use one canonical recruitment database shared by the website, Android app, admin panel and background workers.
+8. Never expose API secrets, service-account credentials, private keys or internal infrastructure details to users.
+9. Do not mark a feature as completed unless it has actually been implemented and tested.
+10. Do not leave dead buttons, fake links, placeholder dashboards or nonfunctional forms.
+11. Build responsive interfaces for mobile, tablet, laptop, desktop and large displays.
+12. Use proper loading, empty, error, success, offline and permission-denied states.
+13. Keep the application modular so new recruitment authorities, states, services and features can be added without redesigning the entire system.
+14. Do not remove or break existing working functionality during future updates.
+15. Maintain documentation, database migrations, environment configuration and deployment instructions.
+
+---
+
+# PART 1 — PRODUCT IDENTITY AND DESIGN SYSTEM
+
+## 1. Brand identity
+
+Create a premium national recruitment intelligence identity.
+
+GovCareer must communicate:
+
+- Trust
+- Accuracy
+- Professionalism
+- National coverage
+- Transparency
+- Intelligence
+- Reliability
+- Accessibility
+- Career advancement
+
+The platform must look like a serious national information service, not an ordinary job-listing template.
+
+## 2. Visual direction
+
+Use the design direction:
+
+**National Intelligence Editorial**
+
+Combine premium institutional design, sophisticated editorial layouts, subtle intelligence-inspired visual elements and a clean modern technology interface.
+
+Avoid:
+- Generic blue-gradient SaaS templates.
+- Excessive glassmorphism.
+- Unnecessary neon colours.
+- Oversized rounded cards everywhere.
+- Repetitive gradients on every section.
+- Cartoonish illustrations.
+- Unprofessional stock imagery.
+- Excessive animations.
+- Cluttered dashboards.
+
+## 3. Colour palette
+
+Use the following design tokens consistently:
+
+- Deep charcoal: `#171A1D`
+- Midnight forest: `#202A27`
+- Warm ivory: `#F5F1E9`
+- Champagne gold: `#C7A66A`
+- Muted bronze: `#987B50`
+- Soft stone: `#DAD4C8`
+- Pure white: `#FFFFFF`
+
+Use accessible text contrast and semantic colours for success, warning, error and information.
+
+## 4. Background design
+
+Create three primary background systems.
+
+### Homepage hero
+- Dark charcoal and midnight forest.
+- Subtle topographic or geographic contour patterns.
+- Refined gold details.
+- Very subtle Indian geographic inspiration.
+- Sophisticated lighting and depth.
+- Clear contrast behind headings and search.
+- Optional restrained motion that does not affect performance.
+
+### Main website
+- Warm ivory background.
+- Soft neutral surfaces.
+- Subtle paper or architectural texture.
+- Clean dividers.
+- Minimal shadows.
+- Comfortable reading experience.
+
+### Admin console
+- Dark intelligence-console appearance.
+- Deep charcoal panels.
+- Structured data layouts.
+- Restrained gold accents.
+- Clear status indicators.
+- Source-health charts and operational monitoring.
+
+All backgrounds must be responsive and lightweight. Avoid large videos or heavy animations that delay loading.
+
+## 5. Typography and components
+
+Use a professional typography system with clear hierarchy.
+
+Create reusable components for:
+- Buttons
+- Navigation
+- Search
+- Filters
+- Cards
+- Tables
+- Forms
+- Dialogues
+- Drawers
+- Tabs
+- Badges
+- Alerts
+- Tooltips
+- Pagination
+- Empty states
+- Loading skeletons
+- Error messages
+- Charts
+- Status indicators
+- Notifications
+
+Maintain consistent spacing, typography, borders, icon sizes, radii and interaction behaviour.
+
+## 6. Responsive design
+
+The website must adapt correctly to:
+
+320, 360, 375, 390, 414, 430, 600, 768, 820, 1024, 1280, 1366, 1440 and 1920 pixel widths.
+
+Support:
+- Mobile portrait and landscape.
+- Tablets.
+- Small laptops.
+- Standard laptops.
+- Desktop monitors.
+- Large displays.
+
+Requirements:
+- No horizontal overflow.
+- No overlapping navigation.
+- No clipped content.
+- No distorted images.
+- No fixed-width layouts that break smaller screens.
+- Responsive tables with mobile alternatives.
+- Touch-friendly controls.
+- Proper keyboard navigation.
+- Safe-area support on mobile devices.
+- Responsive typography using `clamp()`.
+- CSS Grid and Flexbox.
+- Proper responsive containers.
+- Adaptive layouts rather than simply shrinking desktop pages.
+
+On mobile, provide a bottom navigation system:
+- Home
+- Explore
+- Saved
+- Alerts
+- Profile
+
+Desktop should use an adaptive top navigation and/or sidebar.
+
+---
+
+# PART 2 — SYSTEM ARCHITECTURE
+
+## 7. Technology stack
+
+Use the following architecture unless a documented technical limitation requires a justified alternative.
+
+### Frontend
+- React
+- TypeScript
+- Vite
+- Tailwind CSS
+- Accessible reusable UI components
+- React Router
+- TanStack Query or an equivalent server-state management solution
+- Form validation with a suitable schema validation library
+
+### Backend
+- Node.js
+- TypeScript
+- Express.js
+- REST API
+- Modular service architecture
+- Centralised validation and error handling
+
+### Database
+- PostgreSQL as the single canonical application database.
+- Proper relational schema.
+- Foreign keys.
+- Indexes.
+- Transactions.
+- Database migrations.
+- Backup and recovery procedures.
+
+### Background infrastructure
+- Redis.
+- BullMQ or an equivalent persistent job queue.
+- Independent background worker processes.
+- Scheduled recurring jobs.
+- Retry and dead-letter handling.
+- Distributed locking where necessary.
+
+### Recruitment monitoring and document processing
+- Python.
+- FastAPI for worker service interfaces where appropriate.
+- HTTP clients.
+- PDF text extraction.
+- OCR for scanned documents.
+- Structured document-processing pipeline.
+
+### AI
+- Gemini API through secure backend services.
+- AI-assisted recruitment extraction.
+- AI-powered preparation assistance.
+- Structured JSON output validation.
+- No direct exposure of AI API credentials in frontend code.
+
+### Authentication
+- Firebase Authentication or a properly secured equivalent.
+- Google sign-in.
+- Email/password login.
+- Email verification.
+- Password recovery.
+- Secure backend token verification.
+
+### Android
+- Kotlin.
+- Jetpack Compose.
+- Material 3.
+- MVVM architecture.
+- Navigation Compose.
+- Retrofit or Ktor.
+- Coroutines and StateFlow.
+- Room for appropriate offline data.
+- DataStore.
+- WorkManager.
+- Firebase Cloud Messaging.
+- Coil for images.
+
+### Deployment
+- Render or equivalent production hosting.
+- Managed PostgreSQL.
+- Managed Redis.
+- Persistent worker services.
+- Secure object storage.
+- Firebase services where required.
+- HTTPS everywhere.
+
+Do not deploy critical scheduled jobs as processes that stop when a browser closes.
+
+## 8. Architecture separation
+
+Separate the following services logically:
+
+1. Web frontend.
+2. Backend API.
+3. Recruitment monitoring worker.
+4. Document extraction worker.
+5. Notification worker.
+6. PostgreSQL database.
+7. Redis queue.
+8. Object storage.
+9. Android application.
+10. Monitoring and logging.
+
+All services must follow documented API contracts and share the same canonical recruitment records.
+
+Create a clear architecture diagram and document:
+- Service responsibilities.
+- Data flow.
+- API boundaries.
+- Database relationships.
+- Worker scheduling.
+- Authentication flow.
+- Deployment dependencies.
+- Failure recovery.
+
+---
+
+# PART 3 — INDIA-WIDE RECRUITMENT COVERAGE
+
+## 9. Central Government recruitment
+
+Build a structured organisation and recruitment directory covering:
+
+### Civil services and staff recruitment
+- UPSC.
+- SSC.
+- Central ministries.
+- Government departments.
+- Central recruitment agencies.
+- Subordinate offices.
+
+### Railways
+- RRB.
+- RRC.
+- Railway zones.
+- Railway production units.
+- Technical and non-technical recruitment.
+
+### Defence
+- Indian Army.
+- Indian Navy.
+- Indian Air Force.
+- Indian Coast Guard.
+- Agniveer recruitment.
+- Defence civilian recruitment.
+- Defence research and technical organisations.
+
+### Banking and financial institutions
+- RBI.
+- SBI.
+- IBPS.
+- NABARD.
+- SEBI.
+- SIDBI.
+- Other eligible public financial institutions.
+
+### Research and science
+- ISRO.
+- DRDO.
+- BARC.
+- CSIR.
+- ICAR.
+- ICMR.
+- Research institutions.
+- Scientific and technical departments.
+
+### Public Sector Undertakings
+Include relevant recruitment organisations such as:
+- ONGC.
+- IOCL.
+- BPCL.
+- HPCL.
+- NTPC.
+- BHEL.
+- GAIL.
+- SAIL.
+- Coal India.
+- Power Grid.
+- NHPC.
+- NPCIL.
+- HAL.
+- BEL.
+- ECIL.
+
+### Other central institutions
+- India Post.
+- EPFO.
+- ESIC.
+- FCI.
+- CWC.
+- NHAI.
+- AAI.
+- BIS.
+- KVS.
+- NVS.
+- AIIMS.
+- Central universities.
+- IITs.
+- NITs.
+- IISERs.
+
+Maintain organisation records with official URLs and verification metadata.
+
+## 10. State and Union Territory recruitment
+
+Support all 28 Indian states and 8 Union Territories.
+
+Include:
+- State Public Service Commissions.
+- State recruitment boards.
+- Police recruitment.
+- Teacher recruitment.
+- Healthcare recruitment.
+- Revenue departments.
+- Forest departments.
+- Transport departments.
+- Municipal bodies.
+- State PSUs.
+- Universities.
+- State government departments.
+- Apprenticeships.
+
+Initial state expansion priority:
+1. Andhra Pradesh.
+2. Telangana.
+3. Other states and Union Territories.
+
+Do not pretend that every state source is automatically integrated. Display actual source coverage and monitoring health.
+
+---
+
+# PART 4 — OFFICIAL SOURCE INTELLIGENCE ENGINE
+
+## 11. Source registry
+
+Build a database-driven official source registry.
+
+Each source should contain:
+- Source ID.
+- Organisation.
+- Department.
+- Official website URL.
+- Recruitment page URL.
+- Source category.
+- Central/state classification.
+- State or UT.
+- Monitoring method.
+- Monitoring frequency.
+- Source status.
+- Last checked time.
+- Last successful check.
+- Last detected change.
+- Last document collected.
+- Failure count.
+- Health status.
+- Retry schedule.
+- Administrator notes.
+
+Source monitoring methods:
+- Official APIs.
+- RSS/Atom.
+- Permitted public HTML.
+- Official PDF links.
+- Authorised email integrations.
+- Manual verification.
+
+Respect robots.txt, website terms, access controls and rate limits. Do not bypass CAPTCHAs, authentication or technical restrictions.
+
+## 12. Continuous source monitoring
+
+Implement persistent background monitoring.
+
+Pipeline:
+
+1. Retrieve active source configuration.
+2. Schedule source checks.
+3. Fetch permitted public source content.
+4. Detect changes.
+5. Compare document checksums.
+6. Identify new or revised documents.
+7. Download permitted official documents.
+8. Store original documents.
+9. Extract text.
+10. Apply OCR when necessary.
+11. Run structured AI extraction.
+12. Validate required fields.
+13. Detect duplicates.
+14. Create pending review records.
+15. Notify authorised administrators.
+16. Publish only after approval.
+17. Match published records with candidates.
+18. Continue monitoring the recruitment lifecycle.
+
+The worker must run independently of the frontend and browser session.
+
+## 13. Recruitment document extraction
+
+Extract the following fields where available:
+
+- Organisation.
+- Department.
+- Examination.
+- Advertisement number.
+- Recruitment title.
+- Post name.
+- Post code.
+- Vacancy count.
+- Category-wise vacancy distribution.
+- Qualification.
+- Required stream or subject.
+- Minimum marks.
+- Age limit.
+- Age cutoff date.
+- Category-based age relaxation.
+- Experience.
+- Nationality requirements.
+- Physical requirements.
+- Medical requirements.
+- Salary.
+- Pay level.
+- Basic pay.
+- Allowances.
+- Application fee.
+- Application start date.
+- Application end date.
+- Correction window.
+- Exam date.
+- Admit card date.
+- Answer key date.
+- Result date.
+- Selection process.
+- Official PDF URL.
+- Official recruitment page.
+- Official application URL.
+- Publication date.
+- Verification date.
+- Recruitment status.
+
+Missing information must remain marked as unavailable or not specified. Never invent it.
+
+## 14. Recruitment change detection
+
+Detect and track:
+- New notifications.
+- Revised notifications.
+- Corrigenda.
+- Vacancy increases.
+- Vacancy reductions.
+- Deadline extensions.
+- Deadline changes.
+- Qualification changes.
+- Age-limit changes.
+- Fee changes.
+- Exam schedule changes.
+- Admit card releases.
+- Answer keys.
+- Results.
+- Merit lists.
+- Cutoffs.
+- Recruitment cancellations.
+- Recruitment suspensions.
+
+Maintain version history and original source evidence.
+
+## 15. Source health and failure handling
+
+Build:
+- Source health dashboard.
+- Last-check timestamps.
+- Failed-source reports.
+- Retry system.
+- Error logs.
+- Extraction failures.
+- OCR failures.
+- Duplicate reports.
+- Source coverage reports.
+- Manual verification tasks.
+
+Do not silently discard failures.
+
+If a source becomes inaccessible, preserve the last verified records and clearly indicate that its current monitoring is unavailable.
+
+---
+
+# PART 5 — RECRUITMENT DATA AND VERIFICATION
+
+## 16. Recruitment database
+
+Create a properly normalised recruitment database.
+
+Include entities for:
+- Organisations.
+- Departments.
+- Recruitment authorities.
+- Official sources.
+- Source checks.
+- Source documents.
+- Recruitment notifications.
+- Vacancies.
+- Posts.
+- Qualifications.
+- Eligibility rules.
+- Category relaxations.
+- Deadlines.
+- Amendments.
+- Recruitment versions.
+- Examination schedules.
+- Admit cards.
+- Answer keys.
+- Results.
+- Merit lists.
+- Cutoffs.
+- User profiles.
+- User roles.
+- Permissions.
+- Saved recruitments.
+- Applications.
+- Search preferences.
+- Notifications.
+- Notification deliveries.
+- Admin reviews.
+- Audit logs.
+- Worker jobs.
+- Extraction records.
+- App releases.
+
+Use correct relationships, unique constraints, indexes and migration files.
+
+## 17. Admin verification workflow
+
+All newly extracted recruitment notices must enter an administrative review queue.
+
+Admin must be able to:
+- View the original official notice.
+- Open the original PDF.
+- Compare extracted information.
+- View source URLs.
+- Correct fields.
+- Mark unavailable information.
+- Approve records.
+- Reject records.
+- Request reprocessing.
+- Add verification notes.
+- Review amendments.
+- View version history.
+
+Only approved records may be displayed as verified recruitment notices.
+
+Provide separate status labels:
+- Awaiting verification.
+- Verified.
+- Published.
+- Updated.
+- Amended.
+- Closing soon.
+- Closed.
+- Expired.
+- Cancelled.
+- Monitoring unavailable.
+
+Preserve expired records in an archive rather than permanently deleting their history.
+
+---
+
+# PART 6 — CANDIDATE EXPERIENCE AND ELIGIBILITY ENGINE
+
+## 18. Candidate registration
+
+Support:
+- Google login.
+- Email registration.
+- Email verification.
+- Secure login.
+- Password recovery.
+- Session management.
+- Account settings.
+
+Candidate onboarding should be easy and progressive. Do not force unnecessary personal information during initial registration.
+
+## 19. Candidate profile
+
+Allow users to manage:
+
+### Personal information
+- Name.
+- Date of birth.
+- Nationality.
+- State.
+- Preferred locations.
+- Relevant category information where voluntarily provided.
+
+### Education
+- 8th.
+- 10th.
+- 12th.
+- ITI.
+- Vocational.
+- Diploma.
+- Undergraduate degree.
+- Postgraduate degree.
+- Engineering.
+- Medical.
+- Nursing.
+- Pharmacy.
+- Law.
+- Teaching.
+- Research.
+- Professional qualifications.
+- PhD.
+
+Support streams such as:
+- MPC.
+- BiPC.
+- MEC.
+- CEC.
+- HEC.
+- Arts.
+- Commerce.
+- Science.
+- Engineering.
+- Technical.
+- Other recognised streams.
+
+### Additional information
+- Marks.
+- CGPA.
+- Graduation status.
+- Experience.
+- Skills.
+- Professional certifications.
+- Language preferences.
+- Career interests.
+
+Collect sensitive information only when it is relevant and voluntarily supplied. Protect personal data.
+
+## 20. Deterministic eligibility engine
+
+Build a real rule-based eligibility engine.
+
+Check:
+- Educational qualification.
+- Required subject.
+- Degree or diploma.
+- Minimum marks.
+- Age.
+- Official age cutoff date.
+- Category-based relaxation.
+- Nationality.
+- Experience.
+- Physical requirements.
+- Medical requirements.
+- Other notification-specific rules.
+
+Eligibility output:
+- Eligible.
+- Potentially eligible.
+- Not eligible.
+- Insufficient information.
+
+Every result must include:
+- Reason.
+- Applicable rule.
+- Official source evidence.
+- Missing information, if any.
+
+Do not use generative AI as the final eligibility decision-maker.
+
+Final eligibility is always determined by the relevant recruitment authority.
+
+## 21. Personalised candidate dashboard
+
+Include:
+- Matching opportunities.
+- Eligible recruitments.
+- Potentially eligible recruitments.
+- Saved jobs.
+- Closing-soon vacancies.
+- Upcoming examinations.
+- Admit cards.
+- Answer keys.
+- Results.
+- Application tracker.
+- Reminders.
+- Notifications.
+- Recently viewed opportunities.
+- Recommended recruitment based on preferences.
+
+---
+
+# PART 7 — RECRUITMENT DISCOVERY
+
+## 22. Recruitment homepage and exploration
+
+Provide dedicated sections for:
+- Latest verified vacancies.
+- Central Government jobs.
+- State Government jobs.
+- Defence.
+- Railways.
+- Banking.
+- PSUs.
+- Research.
+- Technical jobs.
+- Non-technical jobs.
+- Apprenticeships.
+- Freshers.
+- Experienced candidates.
+- Upcoming recruitment.
+- Closing-soon recruitment.
+
+## 23. Advanced search
+
+Search across:
+- Post name.
+- Organisation.
+- Department.
+- Qualification.
+- Education stream.
+- State.
+- Category.
+- Job type.
+- Salary.
+- Age.
+- Experience.
+- Advertisement number.
+- Recruitment status.
+
+Provide:
+- Filters.
+- Sorting.
+- Search suggestions.
+- Pagination.
+- Saved searches.
+- Search history.
+- Recently viewed records.
+- Clear-filter controls.
+
+Ensure search works with actual database queries and does not load the entire recruitment database into the browser.
+
+## 24. Recruitment detail page
+
+Every recruitment page must display:
+
+1. Organisation and post.
+2. Verification status.
+3. Advertisement number.
+4. Vacancy details.
+5. Qualification.
+6. Age criteria.
+7. Relaxation.
+8. Experience.
+9. Salary.
+10. Application fee.
+11. Application dates.
+12. Selection process.
+13. Examination details.
+14. Important dates.
+15. Official notice.
+16. Official application link.
+17. Eligibility explanation.
+18. Amendments and updates.
+19. Last verified timestamp.
+20. Related recruitments.
+
+Never invent an application link. Direct users only to verified official destinations.
+
+---
+
+# PART 8 — EXAMINATION, ADMIT CARD AND RESULT INTELLIGENCE
+
+## 25. Examination calendar
+
+Create a unified examination calendar for:
+- Application deadlines.
+- Correction windows.
+- Examination dates.
+- Admit card releases.
+- Answer keys.
+- Results.
+- Interview schedules.
+- Document verification.
+
+Allow filtering by:
+- Organisation.
+- Examination.
+- State.
+- Month.
+- Year.
+- Recruitment category.
+
+Support calendar reminders and candidate-specific schedules.
+
+## 26. Admit card centre
+
+Create a dedicated admit card centre.
+
+Display:
+- Organisation.
+- Examination.
+- Admit card availability.
+- Release date.
+- Official download destination.
+- Instructions.
+- Source verification.
+- Last checked time.
+
+## 27. Answer key centre
+
+Include:
+- Official provisional answer keys.
+- Final answer keys.
+- Objection windows.
+- Official objection links.
+- Relevant examination notices.
+
+## 28. Results portal
+
+Create a recruitment results centre.
+
+Include:
+- Results.
+- Merit lists.
+- Shortlists.
+- Cutoffs.
+- Interview results.
+- Document verification lists.
+- Final selection lists.
+
+Allow users to follow examinations and receive result alerts.
+
+Do not claim to provide a result before its official publication.
+
+---
+
+# PART 9 — EXAM PREPARATION AND CAREER TOOLS
+
+## 29. Exam preparation centre
+
+Provide structured preparation resources for relevant examinations.
+
+Subjects:
+- Quantitative aptitude.
+- Mathematics.
+- Reasoning.
+- General awareness.
+- General science.
+- English.
+- Computer knowledge.
+- Technical subjects.
+- Programming.
+- Engineering subjects.
+- Examination-specific topics.
+
+Features:
+- Syllabus.
+- Topic-wise learning.
+- Previous papers where legally available.
+- Mock tests.
+- Timed tests.
+- Practice questions.
+- Answer explanations.
+- Performance analysis.
+- Revision.
+- Bookmarks.
+- Study plans.
+- Progress tracking.
+
+Clearly distinguish official previous papers from independently created questions.
+
+## 30. AI preparation assistant
+
+Provide AI features for:
+- Study planning.
+- Topic explanations.
+- Personalised practice.
+- Revision planning.
+- Weak-topic identification.
+- Performance analysis.
+- Interview preparation.
+- Career guidance.
+
+Generated questions and explanations must not be falsely represented as official examination content.
+
+Use secure backend AI integration with usage limits, error handling and cost controls.
+
+## 31. Recruitment comparison
+
+Allow users to compare recruitment opportunities based on:
+- Qualification.
+- Age.
+- Salary.
+- Vacancies.
+- Application fee.
+- Deadline.
+- Selection process.
+- Location.
+- Employment type.
+- Physical requirements.
+
+Use actual verified records.
+
+## 32. Salary and pay explorer
+
+Provide:
+- Pay levels.
+- Official pay scales.
+- Basic pay.
+- Allowances where officially specified.
+- Salary structure.
+- Applicable service information.
+
+Clearly separate official basic pay from estimated gross or take-home salary.
+
+Never fabricate salary calculations.
+
+## 33. Recruitment history and trends
+
+Where sufficient reliable data exists, provide:
+- Previous recruitment cycles.
+- Vacancy trends.
+- Examination frequency.
+- Organisation recruitment history.
+- Historical deadlines.
+- Officially published cutoff trends.
+
+Show the available data period and avoid misleading conclusions from incomplete records.
+
+## 34. Additional career utilities
+
+Add:
+- Document checklist.
+- Application deadline calculator.
+- Age eligibility calculator.
+- Exam preparation planner.
+- Recruitment authenticity checker.
+- Organisation directory.
+- Department following.
+- Career opportunity comparison.
+- Notification history.
+
+The authenticity checker must show evidence and suspicious indicators. It must not guarantee authenticity solely based on a website domain.
+
+---
+
+# PART 10 — APPLICATION TRACKER AND SAVED OPPORTUNITIES
+
+## 35. Application tracker
+
+Allow candidates to manage recruitment progress.
+
+Statuses:
+- Interested.
+- Planning to apply.
+- Applied.
+- Correction required.
+- Admit card available.
+- Examination completed.
+- Result awaited.
+- Shortlisted.
+- Selected.
+- Not selected.
+
+Users must explicitly confirm application progress.
+
+Do not claim an application was submitted unless it was actually verified through a supported integration.
+
+Allow:
+- Notes.
+- Personal deadlines.
+- Reminders.
+- Document checklists.
+- Status history.
+
+## 36. Saved opportunities
+
+Provide:
+- Save recruitment.
+- Unsave recruitment.
+- Organise into collections.
+- Add notes.
+- Follow organisations.
+- Save searches.
+- View recently visited records.
+
+Sync saved items across the website and Android app.
+
+---
+
+# PART 11 — NOTIFICATION ENGINE
+
+## 37. Notification channels
+
+Implement:
+- Web Push.
+- Firebase Cloud Messaging.
+- In-app notifications.
+- Optional email notifications.
+
+## 38. Notification types
+
+Support:
+- New recruitment.
+- Eligibility match.
+- Application deadline.
+- Deadline extension.
+- Recruitment amendment.
+- Exam schedule.
+- Admit card release.
+- Answer key release.
+- Result publication.
+- Cancellation.
+- Important source update.
+
+## 39. Notification preferences
+
+Users can control:
+- Notification categories.
+- Preferred states.
+- Organisations.
+- Examination types.
+- Qualification matches.
+- Frequency.
+- Quiet hours.
+- Email preferences.
+- Push permissions.
+
+Implement deduplication, retry logic, delivery logs and notification history.
+
+Do not repeatedly notify users about the same unchanged notice.
+
+---
+
+# PART 12 — ADMINISTRATIVE CONTROL CENTRE
+
+## 40. Role-based access control
+
+Create these roles:
+1. Candidate.
+2. Moderator.
+3. Recruitment Verifier.
+4. Administrator.
+5. Super Administrator.
+
+All permissions must be enforced by the backend.
+
+No user may promote themselves to administrator.
+
+Use least-privilege access.
+
+## 41. Admin dashboard
+
+Show real database-backed metrics:
+- Total registered users.
+- Active users.
+- Published recruitments.
+- Pending verification.
+- Expired recruitments.
+- Cancelled recruitments.
+- Source monitoring status.
+- Source failures.
+- Documents processed.
+- Extraction failures.
+- Notification delivery.
+- Worker status.
+- Latest system events.
+
+Never display fabricated statistics.
+
+## 42. Recruitment management
+
+Administrators can:
+- Create records.
+- Edit records.
+- Verify records.
+- Approve records.
+- Reject records.
+- Publish records.
+- Archive records.
+- Cancel records.
+- Upload official PDFs.
+- Add amendments.
+- View history.
+- Compare versions.
+
+## 43. AI extraction review centre
+
+Display:
+- Original document.
+- Extracted fields.
+- Confidence indicators.
+- Validation errors.
+- Missing fields.
+- Duplicate matches.
+- Source URLs.
+- Review history.
+
+Provide approve, reject, edit and reprocess actions.
+
+## 44. Source management centre
+
+Allow authorised administrators to:
+- Register official sources.
+- Edit source metadata.
+- Activate/deactivate monitoring.
+- Set monitoring frequency.
+- Test source connectivity.
+- Trigger manual checks.
+- Retry failed jobs.
+- View source history.
+- Inspect extraction failures.
+- Review monitoring coverage.
+
+## 45. User management
+
+Provide:
+- User search.
+- User details.
+- Role management.
+- Account suspension.
+- Account restoration.
+- Access logs.
+- Security events.
+- Permission management.
+
+Never allow frontend-only role checks.
+
+## 46. Additional admin modules
+
+Include:
+- Notification management.
+- Examination management.
+- Results management.
+- Content management.
+- Organisation management.
+- Support tickets.
+- Feedback.
+- App release management.
+- Audit logs.
+- System health.
+- Database backup status.
+- Worker monitoring.
+- Error monitoring.
+- Configuration management.
+
+---
+
+# PART 13 — PWA AND WEBSITE INSTALLATION
+
+## 47. Installable website
+
+Make GovCareer a complete Progressive Web App.
+
+Implement:
+- Valid web manifest.
+- Proper application name.
+- Icons in required sizes.
+- Theme colour.
+- Background colour.
+- Standalone display mode.
+- Start URL.
+- Service worker.
+- Install prompt.
+- Offline fallback.
+- Appropriate caching.
+- Update detection.
+- Web Push.
+- Install instructions.
+
+Support:
+- Android Chrome.
+- Desktop Chrome.
+- Microsoft Edge.
+- Compatible mobile browsers.
+- iOS Add to Home Screen instructions.
+
+## 48. Offline behaviour
+
+Allow safe offline access to:
+- Previously viewed public recruitment information.
+- Cached public organisation information.
+- Basic navigation.
+- Offline status page.
+
+Do not cache private user information in shared or unsafe caches.
+
+Clearly show when content is offline or potentially outdated.
+
+## 49. Installation experience
+
+Provide:
+- Install App option.
+- Add to Home Screen instructions.
+- Enable Notifications option.
+- App information page.
+- PWA update information.
+
+Do not show an installation button when the browser does not support the relevant installation flow.
+
+---
+
+# PART 14 — NATIVE ANDROID APPLICATION
+
+## 50. Android architecture
+
+Build a native Android application using:
+
+- Kotlin.
+- Jetpack Compose.
+- Material 3.
+- MVVM.
+- Navigation Compose.
+- Retrofit or Ktor.
+- Coroutines.
+- StateFlow.
+- Room.
+- DataStore.
+- WorkManager.
+- Firebase Cloud Messaging.
+- Secure credential handling.
+
+## 51. Android functionality
+
+The app must support:
+- Splash screen.
+- Onboarding.
+- Google login.
+- Email login.
+- Home dashboard.
+- Recruitment search.
+- Filters.
+- Recruitment details.
+- Eligibility checking.
+- Saved recruitment.
+- Application tracker.
+- Examination calendar.
+- Admit cards.
+- Results.
+- Notifications.
+- Profile.
+- Settings.
+- Offline browsing.
+
+## 52. Shared backend
+
+The Android app must use exactly the same production backend and canonical recruitment database as the website.
+
+Do not create a separate static recruitment database.
+
+Changes approved by the admin must become available through the same APIs to both applications.
+
+## 53. Android responsive design
+
+The app must adapt to:
+- Different phone dimensions.
+- Small and large screens.
+- Tablets.
+- Portrait.
+- Landscape.
+- System font scaling.
+- Safe areas.
+- Keyboard visibility.
+
+Do not use fixed dimensions that cause clipping or overflow.
+
+## 54. Android authentication and notifications
+
+Implement:
+- Proper Google Credential Manager integration.
+- Firebase Auth integration where selected.
+- Backend token verification.
+- Secure session management.
+- FCM token registration.
+- Notification preference synchronisation.
+- Notification deep links.
+
+Google login must be tested on an actual Android build with correctly configured package identity, OAuth credentials and signing fingerprints.
+
+## 55. Android releases
+
+Create a secure app-release workflow.
+
+Include:
+- Version management.
+- Release notes.
+- Signed APK generation.
+- AAB generation where appropriate.
+- Secure signing key management.
+- Release approval.
+- Download endpoint.
+- Checksum verification.
+- Update information.
+
+Never expose signing keys.
+
+Do not display an APK download button as functional until a real approved signed release exists.
+
+---
+
+# PART 15 — SECURITY, PRIVACY AND RELIABILITY
+
+## 56. Security
+
+Implement:
+- HTTPS.
+- Secure authentication.
+- Backend authorisation.
+- Input validation.
+- SQL injection protection.
+- XSS protection.
+- CSRF protection where applicable.
+- SSRF protection.
+- Rate limiting.
+- Secure file uploads.
+- File type and size validation.
+- Secure HTTP headers.
+- Session security.
+- Secret management.
+- Audit logs.
+- Backup protection.
+- Permission checks.
+- Secure admin access.
+
+## 57. Data privacy
+
+- Collect only necessary personal information.
+- Provide privacy policy.
+- Provide terms of service.
+- Explain data usage.
+- Protect candidate information.
+- Provide account deletion workflows.
+- Avoid exposing personal details in logs.
+- Establish appropriate retention policies.
+- Follow applicable Indian privacy and data protection requirements.
+
+## 58. Reliability
+
+Implement:
+- Centralised error handling.
+- Structured logs.
+- Worker health checks.
+- Retry policies.
+- Dead-letter queues.
+- Database backup procedures.
+- Monitoring and alerts.
+- Graceful shutdown.
+- Transaction handling.
+- Recovery documentation.
+
+---
+
+# PART 16 — API AND DATABASE DESIGN
+
+## 59. API modules
+
+Create properly documented API routes for:
+
+- Authentication.
+- Users.
+- Candidate profiles.
+- Organisations.
+- Departments.
+- Recruitment sources.
+- Recruitment notifications.
+- Vacancies.
+- Eligibility.
+- Search.
+- Saved recruitments.
+- Application tracking.
+- Calendar.
+- Admit cards.
+- Answer keys.
+- Results.
+- Notifications.
+- Exam preparation.
+- AI assistance.
+- Admin.
+- Source monitoring.
+- Verification.
+- App releases.
+- System health.
+
+Use:
+- Consistent response structures.
+- Appropriate HTTP status codes.
+- Pagination.
+- Filtering.
+- Validation.
+- Error codes.
+- Authentication middleware.
+- Role-based permissions.
+- API documentation.
+
+## 60. Database standards
+
+Use:
+- Proper primary keys.
+- Foreign keys.
+- Unique constraints.
+- Indexes.
+- Transactions.
+- Timestamps.
+- Soft deletion where appropriate.
+- Version history.
+- Audit records.
+- Migration files.
+
+Use UTC timestamps in storage and display dates in the user's local timezone where appropriate.
+
+Create indexes for common search and filtering operations.
+
+Do not store the same recruitment information in multiple disconnected databases.
+
+---
+
+# PART 17 — PERFORMANCE AND ACCESSIBILITY
+
+## 61. Performance
+
+Implement:
+- Lazy loading.
+- Code splitting.
+- Optimised images.
+- Efficient database queries.
+- Server-side pagination.
+- Caching where safe.
+- API response optimisation.
+- Background processing for expensive tasks.
+- Bundle optimisation.
+- Core Web Vitals monitoring.
+
+Avoid loading all recruitment records on initial page load.
+
+## 62. Accessibility
+
+Support:
+- Keyboard navigation.
+- Screen readers.
+- Accessible labels.
+- Focus states.
+- Semantic HTML.
+- Colour contrast.
+- Responsive text.
+- Accessible forms.
+- Reduced-motion preferences.
+
+---
+
+# PART 18 — TESTING AND QUALITY ASSURANCE
+
+## 63. Frontend testing
+
+Test:
+- Navigation.
+- Search.
+- Filters.
+- Forms.
+- Authentication.
+- Eligibility.
+- Recruitment details.
+- Saved items.
+- Application tracker.
+- Responsive layouts.
+- Error handling.
+- Loading states.
+
+## 64. Backend testing
+
+Test:
+- Authentication.
+- API permissions.
+- Recruitment CRUD.
+- Database operations.
+- Eligibility rules.
+- Source monitoring.
+- Extraction.
+- Duplicate detection.
+- Approval workflows.
+- Amendments.
+- Notifications.
+- Worker retry.
+- Security.
+
+## 65. End-to-end testing
+
+Verify complete workflows:
+
+1. Candidate registers.
+2. Candidate completes profile.
+3. Recruitment is collected from a registered source.
+4. Document is processed.
+5. Admin verifies it.
+6. Admin approves it.
+7. Recruitment becomes visible.
+8. Candidate receives a matching notification.
+9. Candidate checks eligibility.
+10. Candidate saves the opportunity.
+11. Candidate updates application progress.
+12. Amendment or result update reaches the candidate.
+
+## 66. Device testing
+
+Test responsive behaviour across the specified screen sizes.
+
+Test actual Android installation, Google login, push notifications, offline mode and backend synchronisation.
+
+Do not claim that a feature works on all devices without testing it.
+
+---
+
+# PART 19 — PRODUCTION DEPLOYMENT
+
+## 67. Deployment architecture
+
+Deploy the following independently where appropriate:
+
+- Frontend.
+- Backend API.
+- Recruitment worker.
+- Document processing worker.
+- Notification worker.
+- PostgreSQL.
+- Redis.
+- Object storage.
+
+Use persistent services for all critical scheduled processing.
+
+## 68. Environment configuration
+
+Create a complete `.env.example`.
+
+Include configuration for:
+- Database.
+- Redis.
+- Authentication.
+- Google OAuth.
+- Firebase.
+- Gemini.
+- FCM.
+- Web Push.
+- Storage.
+- Worker scheduling.
+- API URLs.
+- Logging.
+- Deployment.
+
+Never place actual secrets in `.env.example`, GitHub or frontend code.
+
+## 69. Git and build configuration
+
+Use one consistent package manager.
+
+If npm is selected:
+- Maintain `package-lock.json`.
+- Use `npm install` to create or update the lockfile.
+- Test using `npm run build`.
+- Use `npm ci` in production only after a matching lockfile has been committed.
+
+Do not mix Bun and npm lockfiles without an explicit, tested reason.
+
+Ensure:
+- Clean Git history.
+- Correct `.gitignore`.
+- No committed database files.
+- No private keys.
+- No credentials.
+- Reproducible builds.
+
+## 70. Production readiness
+
+Before deployment:
+- Verify environment variables.
+- Verify database connectivity.
+- Run migrations.
+- Verify authentication.
+- Verify API endpoints.
+- Verify workers.
+- Verify Redis.
+- Verify storage.
+- Verify source monitoring.
+- Verify logs.
+- Verify backups.
+- Verify HTTPS.
+- Verify mobile responsiveness.
+- Verify PWA installation.
+- Verify Android release if available.
+
+Provide a production deployment guide and troubleshooting guide.
+
+---
+
+# PART 20 — DEVELOPMENT EXECUTION PLAN
+
+Develop the platform through the following controlled phases.
+
+### Phase 1 — Foundation and design
+- Project setup.
+- Architecture.
+- Design system.
+- Responsive navigation.
+- Database design.
+- Authentication.
+- Backend foundation.
+- API documentation.
+
+### Phase 2 — Recruitment infrastructure
+- Organisation directory.
+- Central recruitment structure.
+- State and UT structure.
+- Source registry.
+- Recruitment database.
+- Recruitment APIs.
+
+### Phase 3 — Automated intelligence
+- Source monitoring.
+- Scheduler.
+- Change detection.
+- Document collection.
+- PDF extraction.
+- OCR.
+- AI extraction.
+- Validation.
+- Duplicate detection.
+- Worker health.
+
+### Phase 4 — Admin verification
+- Admin dashboard.
+- Review queue.
+- Recruitment approval.
+- Amendment management.
+- Source health.
+- User management.
+- Audit logs.
+
+### Phase 5 — Candidate recruitment experience
+- Candidate profiles.
+- Eligibility engine.
+- Search.
+- Filters.
+- Recruitment details.
+- Personalised recommendations.
+- Saved recruitment.
+
+### Phase 6 — Application and examination services
+- Application tracker.
+- Examination calendar.
+- Admit cards.
+- Answer keys.
+- Results.
+- Merit lists.
+- Cutoffs.
+
+### Phase 7 — Intelligence and preparation
+- Exam preparation.
+- AI preparation assistant.
+- Recruitment comparison.
+- Salary explorer.
+- Recruitment history.
+- Career tools.
+
+### Phase 8 — Notifications
+- Web Push.
+- FCM.
+- In-app alerts.
+- Email.
+- Preference management.
+- Delivery monitoring.
+
+### Phase 9 — PWA
+- Manifest.
+- Service worker.
+- Install experience.
+- Offline mode.
+- Updates.
+- Web Push.
+
+### Phase 10 — Native Android
+- Kotlin project.
+- Jetpack Compose interface.
+- Authentication.
+- API integration.
+- Recruitment modules.
+- Offline data.
+- FCM.
+- Signed release.
+
+### Phase 11 — Security and production
+- Complete testing.
+- Performance optimisation.
+- Security review.
+- Backup verification.
+- Production deployment.
+- Monitoring.
+- Documentation.
+
+---
+
+# PART 21 — FINAL ACCEPTANCE CRITERIA
+
+GovCareer is not complete until all applicable acceptance criteria are satisfied.
+
+## Product
+- Complete public website.
+- Complete candidate experience.
+- Functional admin console.
+- Working recruitment APIs.
+- Working eligibility engine.
+- Working recruitment search.
+- Working application tracker.
+- Working exam and result modules.
+
+## Recruitment intelligence
+- Registered official sources.
+- Persistent background monitoring.
+- Document extraction.
+- AI-assisted structured processing.
+- Duplicate detection.
+- Admin verification.
+- Approved publication.
+- Amendment tracking.
+- Expiry and archive management.
+
+## Applications
+- Responsive website.
+- Installable PWA.
+- Native Android application.
+- Shared authentication.
+- Shared recruitment data.
+- Working notifications.
+
+## Infrastructure
+- Persistent database.
+- Persistent workers.
+- Redis queue.
+- Secure object storage.
+- Monitoring.
+- Logs.
+- Backups.
+- Deployment documentation.
+
+## Quality
+- No fake production records.
+- No broken navigation.
+- No dead buttons.
+- No nonfunctional forms.
+- No exposed secrets.
+- No unprotected admin endpoints.
+- No mobile overflow.
+- No untested claims.
+- No disconnected application modules.
+
+---
+
+# PART 22 — HOW YOU MUST WORK
+
+Start by producing a technical implementation plan and project structure.
+
+Then implement the actual product.
+
+For every development phase:
+
+1. Inspect the existing state of the new project.
+2. Identify dependencies and architectural decisions.
+3. Implement the complete phase.
+4. Connect the frontend, backend and database.
+5. Add proper validation and error handling.
+6. Run the build.
+7. Run relevant automated tests.
+8. Fix all errors introduced by your changes.
+9. Verify actual functionality.
+10. Update documentation.
+11. Record completed features and remaining work.
+12. Commit changes at stable milestones.
+
+Do not skip ahead while foundational modules are broken.
+
+Do not replace a failed implementation with a static visual mockup.
+
+Do not report a successful deployment unless the deployed application has actually been checked.
+
+If a third-party API, official source or service requires credentials, clearly identify the required configuration and build a proper setup workflow. Never fabricate credentials or claim an integration is live without verifying it.
+
+If an official recruitment source cannot be automatically monitored, register it with an accurate monitoring status and provide a manual verification route.
+
+Maintain a `PROJECT_STATUS.md` document containing:
+- Architecture decisions.
+- Implemented modules.
+- Tested modules.
+- Pending modules.
+- Known issues.
+- Required credentials.
+- Deployment status.
+- Next development milestone.
+
+Maintain a `README.md` with complete setup, development, testing and deployment instructions.
+
+**Begin with Phase 1, but design the complete system so that all subsequent phases integrate cleanly. Do not stop at the plan: proceed to implementation and continue until the project is genuinely production-ready.**
+
+# FINAL PRODUCT VISION
+
+GovCareer must become a reliable, comprehensive and intelligent destination where Indian candidates can discover recruitment opportunities, understand their eligibility, prepare for examinations, track applications and receive verified updates.
+
+The platform must combine:
+- The coverage of a national recruitment directory.
+- The accuracy of a verification-oriented information service.
+- The automation of a recruitment monitoring system.
+- The usefulness of a personal career dashboard.
+- The convenience of a modern mobile application.
+
+**Build GovCareer as one connected ecosystem. Every module must work together, every recruitment record must have traceable evidence, and every application must use the same trusted backend.**

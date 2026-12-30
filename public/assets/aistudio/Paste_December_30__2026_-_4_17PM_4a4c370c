@@ -1,0 +1,1183 @@
+# GOVCAREER — COMPLETE MASTER DEVELOPMENT, MODIFICATION & PRODUCTION UPGRADE PROMPT
+
+You are acting as a principal software architect, senior full-stack engineer, Android architect, UI/UX designer, Firebase specialist, DevOps engineer, security engineer and QA automation engineer.
+
+Your responsibility is to inspect, upgrade, modify, complete, test and prepare my existing **GovCareer website and Android application** for real-world production use.
+
+This is an existing project. Do not treat it as a new project. Do not discard existing working features or rebuild everything unnecessarily.
+
+The existing GovCareer website is:
+
+https://govcarrer-1.onrender.com
+
+The existing source project is the uploaded GovCareer ZIP repository.
+
+Use the existing source code, architecture, Firebase project, database, APIs, authentication, business logic, website design and admin functionality as the starting point.
+
+---
+
+# 1. NON-NEGOTIABLE PROJECT RULES
+
+Before modifying anything:
+
+1. Inspect the entire existing repository and understand its architecture.
+2. Identify the frontend, backend, database, authentication, APIs, Firebase configuration, admin console, existing job collection system, PWA implementation and deployment configuration.
+3. Identify all existing features and distinguish working, partially working and broken features.
+4. Inspect the current website and preserve its existing branding, logo, typography, navigation, homepage layout, colours, visual identity and information architecture.
+5. Preserve existing working functionality.
+6. Do not delete, replace or simplify existing modules without a technical reason.
+7. Do not replace the existing Firebase project.
+8. Do not create a separate database for Android.
+9. Do not introduce fake users, sample jobs, mock statistics or hardcoded production information.
+10. Do not expose backend implementation, API secrets, service-account credentials or internal system information to public users.
+11. Do not arbitrarily change the package manager, build commands, hosting configuration or environment variables.
+12. Back up important files before making major changes.
+13. Do not claim a feature is complete unless it has actually been implemented and tested.
+14. Make changes incrementally and maintain a working build throughout development.
+
+If something is already implemented correctly, retain it and improve it only when necessary.
+
+# 2. GOVCAREER PLATFORM VISION
+
+GovCareer must become a comprehensive career and opportunity platform for India.
+
+It must cover:
+
+- Central Government jobs.
+- All State Government jobs.
+- UPSC and other competitive examinations where relevant.
+- SSC.
+- Banking.
+- Railways.
+- Defence and Indian Army.
+- Agniveer recruitment.
+- Police and uniformed services.
+- State Public Service Commissions.
+- PSU recruitment.
+- Engineering and technical jobs.
+- IT and software jobs.
+- Private-sector jobs.
+- Healthcare and medical opportunities.
+- Education and teaching.
+- Research opportunities.
+- Internships.
+- Apprenticeships.
+- Graduate and postgraduate opportunities.
+- Diploma and ITI opportunities.
+- 10th and 12th qualification-based opportunities.
+- Freshers and experienced professional opportunities.
+- GATE and other entrance examinations.
+- Other career-oriented competitive examinations.
+- Examination notifications, admit cards, answer keys and results.
+
+The platform must support users from different educational backgrounds, not only B.Tech students.
+
+Build a unified opportunity platform with relevant categories, eligibility filters, application information and verified sources.
+
+# 3. WEBSITE PRESERVATION AND IMPROVEMENT
+
+The existing website must remain the primary web platform.
+
+Preserve its current design and existing homepage identity.
+
+Improve the website without unnecessarily changing its established visual structure.
+
+Required improvements:
+
+- Responsive desktop experience.
+- Responsive laptop experience.
+- Responsive tablet experience.
+- Responsive Android and iPhone browser experience.
+- Proper screen-size adaptation.
+- No horizontal overflow.
+- No clipped text or buttons.
+- Correct navigation and dropdown behaviour.
+- Consistent spacing and typography.
+- Fast loading and optimized assets.
+- Accessible forms and controls.
+- Professional loading, empty, error and success states.
+- Consistent design across all pages.
+
+The website must continue to function correctly after every deployment.
+
+Do not redesign the existing website homepage just to accommodate Android functionality. Integrate app download functionality using the existing branding and design language.
+
+# 4. NATIVE ANDROID APPLICATION
+
+Develop and complete a genuine native Android application.
+
+Technology:
+
+- Kotlin.
+- Jetpack Compose.
+- Android Studio-compatible project.
+- Material 3 where appropriate.
+- Modern Android architecture.
+- ViewModel and repository pattern.
+- Coroutines and Flow.
+- WorkManager for background synchronization.
+- Firebase Cloud Messaging for notifications.
+
+Do not implement the entire app as a WebView.
+
+The Android application must be a genuine native application connected to the same GovCareer backend and data used by the website.
+
+## 4.1 Cinematic application experience
+
+Create a premium, cinematic and professional app experience.
+
+The application should have:
+
+- Premium animated splash screen.
+- Cinematic logo reveal.
+- Attractive onboarding experience.
+- Premium login and registration pages.
+- Beautiful native home screen.
+- Smooth page transitions.
+- High-quality cards.
+- Elegant navigation.
+- Professional icons.
+- Refined typography.
+- Subtle gradients and lighting.
+- Layered visual depth.
+- High-quality loading animations.
+- Beautiful dialogs and bottom sheets.
+- Smooth scrolling.
+- Professional empty states.
+- Animated counters and statistics where appropriate.
+
+Use GovCareer's existing purple brand identity as the foundation, with a sophisticated cinematic visual system.
+
+Avoid generic blue dashboard designs and cheap-looking templates.
+
+Animations must be smooth and purposeful, not excessive.
+
+Optimize performance for mid-range and budget Android devices.
+
+## 4.2 Mobile responsiveness
+
+The app must adapt correctly to:
+
+- Small Android phones.
+- Large Android phones.
+- Different aspect ratios.
+- Tablets.
+- Different screen densities.
+- Android navigation modes.
+- System status and navigation bars.
+- Keyboard visibility.
+- Landscape and portrait layouts where supported.
+
+Use proper safe-area handling and responsive Compose layouts.
+
+No content should be hidden behind system bars.
+
+## 4.3 Native application functionality
+
+Implement all relevant website functionality in native Android screens.
+
+Include:
+
+- Login.
+- Registration.
+- Google login.
+- Forgot password.
+- User profile.
+- Home dashboard.
+- Job discovery.
+- Search.
+- Advanced filters.
+- Eligibility checker.
+- Job details.
+- Saved jobs.
+- Application tracker.
+- Examination information.
+- Admit card information.
+- Answer keys.
+- Results.
+- Announcements.
+- Notifications.
+- Settings.
+- Help and support.
+- Logout.
+
+Maintain the same business rules and user information as the website.
+
+# 5. ONE BACKEND AND ONE SOURCE OF TRUTH
+
+This is extremely important.
+
+The website and Android application must use the same existing production backend, authentication system and database.
+
+Do not create duplicate user accounts or separate job databases.
+
+Do not introduce Firebase as a static-only database replacement.
+
+The existing backend must remain the authoritative source of information.
+
+Architecture:
+
+Website → Existing GovCareer backend → Existing database/Firebase
+
+Android application → Existing GovCareer backend → Existing database/Firebase
+
+Both platforms must access the same information.
+
+When a user registers on the website, that account must work in the Android application.
+
+When a user registers through Android, that account must work on the website.
+
+When a user saves a job in one platform, the saved-job state should synchronize to the other platform.
+
+When a user updates their profile, the changes must synchronize.
+
+When administrators publish or update information, both platforms must receive those changes.
+
+Implement synchronization through the existing supported APIs, database listeners and notification infrastructure.
+
+Do not invent API endpoints before inspecting the existing backend. Reuse existing endpoints where possible and add compatible endpoints only when genuinely required.
+
+# 6. FIREBASE AUTHENTICATION AND USER MANAGEMENT
+
+Reuse the existing Firebase project and configuration.
+
+Implement and verify:
+
+- Google authentication.
+- Email/password registration.
+- Email/password login.
+- Forgot-password functionality.
+- Email verification where applicable.
+- Authentication persistence.
+- Secure token refresh.
+- Session restoration.
+- Secure logout.
+- Authentication error handling.
+
+Fix any existing broken Google login functionality in Android.
+
+Check:
+
+- Android application ID.
+- Firebase Android app registration.
+- google-services.json.
+- OAuth client configuration.
+- SHA-1 certificate fingerprint.
+- SHA-256 certificate fingerprint.
+- Google sign-in configuration.
+- Backend token verification.
+
+Do not expose Firebase Admin SDK credentials in the frontend or APK.
+
+## Logout requirements
+
+Logout must work correctly on both platforms.
+
+It must:
+
+- Clear the authenticated session.
+- Sign out of the relevant Firebase authentication provider.
+- Clear sensitive cached user data.
+- Prevent access to protected screens.
+- Navigate to the login screen.
+- Prevent the previous user from remaining authenticated accidentally.
+
+Test logout and login again on both website and Android.
+
+# 7. SUPER ADMIN CONSOLE — STRICT ACCESS CONTROL
+
+There must be exactly two authorized administrators:
+
+1. dheerajchukka886@gmail.com
+2. 325103310057@gvpce.ac.in
+
+All other accounts must be normal users or students.
+
+Do not allow users to promote themselves to administrator.
+
+Do not trust client-side email checks alone.
+
+Enforce authorization on the backend using verified Firebase identity and server-side role validation.
+
+Only these two accounts may access protected administrative APIs and the Super Admin console.
+
+If a user attempts unauthorized access, deny the request on the server.
+
+## 7.1 User management dashboard
+
+Connect the Admin Console to the actual existing Firebase authentication and user database.
+
+Display real registered-user information.
+
+Include, where available and legitimately collected:
+
+- User name.
+- Email address.
+- Profile image.
+- User ID.
+- Registration date.
+- Last login.
+- Authentication provider.
+- Account status.
+- Relevant user activity.
+- Saved-job information.
+- Application-tracker information.
+- Profile completion status.
+
+Include:
+
+- Total registered users.
+- Active users.
+- New registrations.
+- Search.
+- Filters.
+- Pagination.
+- User details.
+- Account status management.
+- Appropriate administrative actions.
+
+Do not expose passwords, authentication tokens, private credentials or sensitive security information.
+
+Never fabricate user counts or user records.
+
+Use secure backend APIs to retrieve user information.
+
+## 7.2 Complete Super Admin dashboard
+
+Create or upgrade the administrative console with:
+
+- Overview dashboard.
+- User management.
+- Job management.
+- Job verification.
+- Source management.
+- Examination management.
+- Results management.
+- Notifications management.
+- Website content management.
+- Android app release management.
+- Analytics.
+- System health.
+- Synchronization status.
+- Audit logs.
+- Admin settings.
+
+Every dashboard statistic must come from actual database information.
+
+# 8. AUTOMATIC VERIFIED JOB COLLECTION
+
+One of GovCareer's most important features is its automatic job collection system.
+
+Preserve and improve the existing job collection and notification functionality.
+
+The system should automatically discover opportunities from reliable and official sources.
+
+Potential sources include:
+
+- Official central government recruitment websites.
+- State government recruitment websites.
+- Official PSC websites.
+- SSC.
+- UPSC.
+- Railway recruitment boards.
+- Banking recruitment websites.
+- Defence recruitment websites.
+- Indian Army recruitment sources.
+- Agniveer recruitment sources.
+- PSU recruitment portals.
+- Official examination websites.
+- Verified company career pages.
+- Official university and research recruitment portals.
+- Other relevant authoritative sources.
+
+## 8.1 Job ingestion workflow
+
+Implement this workflow:
+
+1. Discover new recruitment notifications.
+2. Retrieve information from the original source.
+3. Extract relevant details using the existing supported extraction technology.
+4. Normalize and validate extracted data.
+5. Identify duplicate notifications.
+6. Verify the original source URL.
+7. Validate application dates and deadlines.
+8. Apply eligibility and category classification.
+9. Send the record through the existing verification workflow.
+10. Publish verified records.
+11. Make published information available through website and Android APIs.
+12. Record source, retrieval time, verification status and update history.
+
+Never fabricate a recruitment notification.
+
+Never invent an application link, deadline, salary, vacancy count or eligibility condition.
+
+If the source cannot be verified, mark the record as pending verification rather than publishing it as confirmed.
+
+## 8.2 Job information
+
+Where available, include:
+
+- Job title.
+- Organization.
+- Recruitment category.
+- Number of vacancies.
+- Qualification.
+- Age limit.
+- Age relaxation.
+- Salary or pay scale.
+- Application fee.
+- Selection process.
+- Important dates.
+- Application start date.
+- Closing date.
+- Official notification URL.
+- Official application URL.
+- Location.
+- Required documents.
+- Source verification status.
+- Last updated date.
+
+Display missing information as unavailable instead of inventing it.
+
+## 8.3 Automatic deadline and expiry management
+
+The system must correctly handle closing dates.
+
+Implement:
+
+- Deadline tracking.
+- Closing-soon labels.
+- Expired-job detection.
+- Automatic removal from active listings when appropriate.
+- Historical archive.
+- Duplicate detection.
+- Time-zone-safe processing using the appropriate Indian Standard Time rules for user-facing dates.
+- Scheduled background processing.
+- Retry handling.
+- Failure logging.
+
+Expired jobs must not remain displayed as active application opportunities.
+
+Preserve historical records when required for analytics and user reference.
+
+Do not permanently delete historical records unnecessarily.
+
+# 9. USER ELIGIBILITY AND PERSONALIZED DISCOVERY
+
+Build an accurate eligibility engine.
+
+Users should be able to enter:
+
+- Education level.
+- Qualification.
+- Stream or specialization.
+- Graduation status.
+- Age.
+- Relevant category information when voluntarily provided and legally appropriate.
+- Experience.
+- Location preferences.
+- Technical or non-technical interests.
+
+Use these details to filter opportunities.
+
+Display:
+
+- Eligible.
+- Not eligible.
+- More information required.
+- Eligibility cannot be confirmed.
+
+Explain the reason behind eligibility results.
+
+Do not declare eligibility based on incomplete information.
+
+Do not make assumptions about age relaxation, category benefits or other recruitment-specific conditions.
+
+Always use the official notification as the final authority.
+
+Provide direct application links only when the source is verified and the opportunity is relevant to the user's eligibility.
+
+# 10. AUTOMATIC WEBSITE-TO-APP SYNCHRONIZATION
+
+Any new or modified content on the website must automatically become available in the Android application.
+
+This includes:
+
+- New jobs.
+- Updated jobs.
+- Job deadlines.
+- Job expiry status.
+- New examination notifications.
+- Admit card announcements.
+- Answer keys.
+- Examination results.
+- Announcements.
+- Featured opportunities.
+- Website-managed banners and supported homepage content.
+- Categories.
+- Important alerts.
+- Administrative updates.
+
+Use the existing backend APIs and database.
+
+Implement an appropriate combination of:
+
+- API-based synchronization.
+- Real-time listeners where supported.
+- Firebase Cloud Messaging.
+- WorkManager.
+- App-resume refresh.
+- Network-reconnect refresh.
+- Cache invalidation.
+- Incremental updates.
+- Retry mechanisms.
+
+Do not claim instant synchronization if the existing infrastructure only supports periodic updates.
+
+The Android app must display the latest available website content without requiring a new APK for ordinary content updates.
+
+## Synchronization dashboard
+
+Administrators must be able to inspect:
+
+- Last successful synchronization.
+- Current content version.
+- Pending synchronization tasks.
+- Failed tasks.
+- API health.
+- Database connectivity.
+- Notification delivery status.
+- Android release version.
+- Website deployment version.
+
+Provide meaningful failure information and retry options for authorized administrators.
+
+# 11. ANDROID APP UPDATE SYSTEM
+
+Implement a proper application release-management system.
+
+Clearly distinguish:
+
+1. Website deployment version.
+2. Content/data version.
+3. Android APK version.
+
+These are separate systems.
+
+Ordinary website content changes must not force an APK update.
+
+Only native Android code or binary changes should require a new APK.
+
+## 11.1 Mandatory updates
+
+When a new mandatory Android release is published:
+
+- Detect the minimum supported version.
+- Display a mandatory update screen.
+- Prevent access to incompatible app versions when required.
+- Display release notes.
+- Display the new version.
+- Provide the official update/download action.
+- Verify the release metadata.
+- Verify APK checksum before installation where technically supported.
+- Handle download failures.
+- Resume downloads where supported.
+
+## 11.2 Optional updates
+
+For optional releases:
+
+- Show an update notification.
+- Allow the user to update immediately.
+- Allow the user to defer the update.
+- Do not repeatedly interrupt users unnecessarily.
+
+## 11.3 Preserve user data
+
+After updating the APK, preserve:
+
+- Login session where valid.
+- User profile.
+- Saved jobs.
+- Application tracker.
+- Preferences.
+- Notification settings.
+- Relevant cached data.
+
+Do not force users through onboarding again after every update.
+
+Do not show the full splash animation unnecessarily every time the app opens.
+
+## 11.4 APK signing
+
+Use a stable Android application ID and signing identity.
+
+Never expose signing keys or passwords in source control.
+
+Use secure release signing configuration.
+
+Provide SHA-256 checksum information for published APKs.
+
+Do not publish unsigned, corrupted or unverified APK files as production releases.
+
+# 12. DIRECT APK DOWNLOAD FROM WEBSITE
+
+This is a mandatory requirement.
+
+Users must be able to download and install the Android application directly from the GovCareer website.
+
+The download process should be:
+
+1. User opens the GovCareer website on an Android phone.
+2. User taps the official Download Android App button.
+3. The latest approved APK downloads directly.
+4. User opens the downloaded APK.
+5. Android displays its normal installation confirmation and security requirements.
+6. User installs the application.
+7. User opens the app and signs in using the existing GovCareer account.
+
+Do not make QR scanning the primary download method.
+
+Provide a direct download button.
+
+The website must also provide:
+
+- Current app version.
+- File size.
+- Release date.
+- Release notes.
+- Supported Android version.
+- SHA-256 checksum.
+- Installation instructions.
+- Update information.
+
+Use HTTPS and the correct APK content type and filename.
+
+Only serve the latest approved release.
+
+Handle unavailable releases and download failures properly.
+
+Do not claim Android can install APK files silently. Respect Android installation permissions and security confirmation.
+
+## 12.1 Admin APK release management
+
+Administrators must be able to:
+
+- Upload an APK.
+- Validate APK metadata.
+- Check package ID.
+- Check version code and version name.
+- Verify signing identity.
+- Calculate SHA-256.
+- Enter release notes.
+- Select mandatory or optional update.
+- Set minimum supported version.
+- Approve a release.
+- Publish a release.
+- Roll back a release.
+- View release history.
+- View download statistics.
+
+Do not publish a release until required validation passes.
+
+# 13. PUSH NOTIFICATIONS
+
+Implement reliable Firebase Cloud Messaging notifications.
+
+Notification categories:
+
+- New verified government jobs.
+- New private-sector opportunities.
+- Indian Army recruitment.
+- Agniveer recruitment.
+- Banking jobs.
+- Railway jobs.
+- SSC and UPSC notifications.
+- Closing-soon reminders.
+- Examination announcements.
+- Admit cards.
+- Answer keys.
+- Results.
+- Application updates.
+- Important announcements.
+- Mandatory app updates.
+- Optional app updates.
+
+Requirements:
+
+- Notification preferences.
+- Category-based subscriptions.
+- Proper Android notification permissions.
+- Deep links to relevant screens.
+- Duplicate prevention.
+- Retry handling.
+- Delivery-status tracking where supported.
+- Notification history.
+- User-specific notification rules.
+
+Do not send fake or unverified job alerts.
+
+Do not send repeated unnecessary notifications.
+
+# 14. OFFLINE FUNCTIONALITY
+
+Implement a useful offline experience.
+
+Users should be able to access appropriately cached:
+
+- Previously loaded job listings.
+- Saved jobs.
+- Relevant job details.
+- User preferences.
+- Previously retrieved announcements.
+
+Display a clear offline indicator.
+
+Distinguish cached data from newly synchronized data.
+
+When internet access returns:
+
+- Restore connectivity.
+- Synchronize data.
+- Retry failed requests.
+- Update expired opportunities.
+- Refresh relevant user information.
+
+Never show outdated cached information as confirmed current information.
+
+# 15. APPLICATION TRACKER AND SAVED JOBS
+
+Implement a synchronized application-management system.
+
+Users should be able to:
+
+- Save jobs.
+- Remove saved jobs.
+- Mark jobs as applied.
+- Track application progress.
+- Store application dates.
+- Add personal notes.
+- Track examination stages where supported.
+- View upcoming deadlines.
+
+Synchronize these details between website and Android.
+
+Ensure user data is isolated and protected.
+
+Users must never access another user's private application information.
+
+# 16. WEBSITE AND CONTENT ADMINISTRATION
+
+Allow administrators to manage supported website content through the existing Super Admin console.
+
+Include:
+
+- Announcements.
+- Featured jobs.
+- Important recruitment alerts.
+- Categories.
+- Supported homepage banners.
+- Examination information.
+- Result announcements.
+- Application deadline alerts.
+- App update announcements.
+
+Use the existing website design system.
+
+Do not allow administrative content editing to break the public website layout.
+
+Changes should be validated and previewed where practical before publication.
+
+# 17. SECURITY AND PRIVACY
+
+Implement production-grade security.
+
+Requirements:
+
+- HTTPS.
+- Secure authentication.
+- Backend authorization.
+- Firebase token verification.
+- Role-based access control.
+- Input validation.
+- Output validation.
+- Secure API error handling.
+- Rate limiting.
+- Protection against unauthorized API access.
+- Protection against privilege escalation.
+- Secure file upload.
+- APK validation.
+- Secure secret management.
+- Firestore/database security rules where applicable.
+- Audit logging.
+- User-data isolation.
+
+Never put these in frontend or Android source:
+
+- Firebase Admin private keys.
+- Service-account JSON.
+- Private API keys.
+- Signing keystores.
+- Signing passwords.
+- Database credentials.
+- Production secrets.
+
+Use environment variables and trusted server-side secret management.
+
+Do not log passwords, access tokens or sensitive credentials.
+
+Collect only user information needed for legitimate platform functionality.
+
+Provide appropriate privacy and account-management controls.
+
+# 18. ADMIN AUDIT LOGS AND ANALYTICS
+
+Maintain an auditable record of important administrative actions.
+
+Record:
+
+- Admin login.
+- User-management actions.
+- Job creation.
+- Job edits.
+- Verification.
+- Publication.
+- Unpublication.
+- Deadline changes.
+- Content changes.
+- Notification campaigns.
+- APK uploads.
+- APK approvals.
+- APK publication.
+- Configuration changes.
+
+Each record should include the authenticated administrator, action, timestamp and relevant non-sensitive context.
+
+Do not allow ordinary users to modify audit logs.
+
+Dashboard analytics must use real information from the existing database.
+
+# 19. PERFORMANCE AND RELIABILITY
+
+Optimize the website and app for real users.
+
+Website:
+
+- Optimize images and assets.
+- Minimize unnecessary requests.
+- Use appropriate caching.
+- Prevent unnecessary rerenders.
+- Improve API performance.
+- Handle backend failures gracefully.
+- Avoid blocking the main interface.
+
+Android:
+
+- Avoid main-thread network operations.
+- Use lifecycle-aware state.
+- Optimize Compose recomposition.
+- Use efficient image loading.
+- Handle background restrictions.
+- Use WorkManager appropriately.
+- Avoid excessive battery usage.
+- Handle poor networks.
+- Prevent duplicate background jobs.
+- Avoid memory leaks.
+
+Both platforms must have clear loading, error, empty and retry states.
+
+# 20. DEPLOYMENT AND INFRASTRUCTURE
+
+Preserve the existing deployment architecture.
+
+Inspect the existing Render configuration before changing anything.
+
+Do not arbitrarily replace npm, Bun or another package manager.
+
+Use the repository's actual lockfile and package manager.
+
+Verify:
+
+- Build commands.
+- Start commands.
+- Environment variables.
+- Database connection.
+- Firebase configuration.
+- API routes.
+- Static asset handling.
+- Production CORS.
+- HTTPS.
+- Health checks.
+
+Do not break the existing production website.
+
+Keep development, staging and production configuration separate.
+
+Do not put local development URLs into production builds.
+
+Do not expose secrets in GitHub.
+
+Ensure GitHub Actions or the existing CI system can build and validate the project.
+
+If a build fails, identify and fix the actual root cause instead of changing unrelated configuration.
+
+# 21. TESTING AND QUALITY ASSURANCE
+
+Do not stop after writing code.
+
+Test the complete system.
+
+## Website testing
+
+- Homepage.
+- Navigation.
+- Registration.
+- Login.
+- Google login.
+- Forgot password.
+- Logout.
+- User profile.
+- Job search.
+- Filters.
+- Job details.
+- Eligibility checker.
+- Saved jobs.
+- Application tracker.
+- Results.
+- Notifications.
+- Admin login.
+- Admin authorization.
+- User directory.
+- Job publishing.
+- Job expiry.
+- App download.
+- Mobile responsiveness.
+
+## Android testing
+
+- APK build.
+- Installation.
+- First launch.
+- Splash screen.
+- Onboarding.
+- Google login.
+- Email login.
+- Registration.
+- Logout.
+- Session persistence.
+- Dashboard.
+- Search.
+- Filters.
+- Job details.
+- Saved jobs.
+- Application tracker.
+- Push notifications.
+- Deep links.
+- Offline mode.
+- Background synchronization.
+- Website content updates.
+- APK update detection.
+- Mandatory updates.
+- Optional updates.
+- Screen-size adaptation.
+
+## Security testing
+
+- Unauthorized admin access.
+- Self-promotion attempts.
+- Unauthorized API calls.
+- User-data isolation.
+- Invalid Firebase tokens.
+- Expired sessions.
+- Invalid uploads.
+- APK checksum mismatch.
+- Secret exposure checks.
+
+## Regression testing
+
+Verify that existing website features still work after every major change.
+
+Do not mark tests as passed without executing them.
+
+# 22. DEVELOPMENT EXECUTION PLAN
+
+Implement the work in controlled phases.
+
+## Phase 1 — Repository audit
+
+- Inspect the full source project.
+- Document the existing architecture.
+- Identify all current features.
+- Identify bugs and incomplete modules.
+- Verify Firebase configuration without exposing secrets.
+- Verify database structure.
+- Inspect existing APIs.
+- Inspect the current Render deployment configuration.
+- Identify the existing Android project or establish what is missing.
+- Produce an implementation plan.
+
+Do not start with a destructive rewrite.
+
+## Phase 2 — Backend and authentication
+
+- Repair authentication.
+- Repair Google login.
+- Repair logout.
+- Verify user synchronization.
+- Enforce the two-admin restriction.
+- Secure administrative APIs.
+- Add only necessary backend endpoints.
+- Test existing database integration.
+
+## Phase 3 — Website improvements
+
+- Preserve existing design.
+- Fix identified website bugs.
+- Improve responsive behaviour.
+- Improve user experience.
+- Upgrade admin console.
+- Connect real user information.
+- Verify all existing job-management workflows.
+
+## Phase 4 — Automatic opportunity engine
+
+- Improve official-source collection.
+- Improve extraction and validation.
+- Implement duplicate detection.
+- Improve verification.
+- Implement deadline tracking.
+- Implement expiry and archiving.
+- Verify notification generation.
+
+## Phase 5 — Native Android application
+
+- Build or complete the Kotlin and Jetpack Compose project.
+- Implement cinematic splash and onboarding.
+- Implement authentication.
+- Implement native screens.
+- Connect existing APIs.
+- Implement saved jobs and application tracking.
+- Implement responsive layouts.
+- Implement offline functionality.
+
+## Phase 6 — Synchronization and notifications
+
+- Connect Android and website to the same backend.
+- Implement content synchronization.
+- Implement FCM.
+- Implement background refresh.
+- Implement notification preferences.
+- Implement deep links.
+- Test cross-platform consistency.
+
+## Phase 7 — APK release system
+
+- Implement release management.
+- Implement signed APK validation.
+- Implement direct website downloads.
+- Implement mandatory and optional update flows.
+- Preserve user data across updates.
+- Test installation and upgrade.
+
+## Phase 8 — Production validation
+
+- Run website builds.
+- Run Android builds.
+- Run available automated tests.
+- Fix errors.
+- Perform security checks.
+- Perform regression checks.
+- Verify deployment configuration.
+- Prepare the final production release.
+
+# 23. FINAL ACCEPTANCE CRITERIA
+
+The project is not complete until the following conditions are satisfied:
+
+1. Existing website functionality remains operational.
+2. Existing website design and branding are preserved.
+3. Website works across desktop, laptop, tablet and mobile.
+4. Android is a genuine native Kotlin/Jetpack Compose app.
+5. Website and Android use the same backend and database.
+6. Google login works on both platforms.
+7. Logout works correctly.
+8. Exactly the two specified accounts have Super Admin access.
+9. Admin Console displays real Firebase user information.
+10. Job collection uses verified sources.
+11. Expired jobs are no longer presented as active.
+12. Website changes synchronize into Android.
+13. Saved jobs and application tracking synchronize.
+14. Push notifications work correctly.
+15. Offline functionality works appropriately.
+16. Android releases are signed and validated.
+17. Website provides direct APK downloads.
+18. Mandatory and optional app updates work.
+19. User data survives normal app updates.
+20. No fake production information is present.
+21. No secrets are exposed.
+22. Deployment builds successfully.
+23. Critical functionality passes actual testing.
+
+# 24. FINAL REPORT
+
+After implementation, provide a detailed report containing:
+
+- Existing architecture discovered.
+- Files modified.
+- Files created.
+- Features completed.
+- Existing features preserved.
+- Bugs fixed.
+- APIs reused.
+- APIs added.
+- Firebase changes.
+- Database changes.
+- Android implementation status.
+- APK release status.
+- Website download status.
+- Security improvements.
+- Build results.
+- Test results.
+- Remaining issues.
+- Deployment instructions.
+- Environment variables required, with names only.
+- Exact next steps for production release.
+
+Clearly classify each feature as:
+
+- Completed and tested.
+- Implemented but not yet tested.
+- Partially implemented.
+- Blocked.
+- Not started.
+
+Never report a feature as completed merely because code was generated.
+
+---
+
+# FINAL INSTRUCTION
+
+Start with Phase 1: inspect my actual uploaded GovCareer repository and existing production architecture.
+
+Do not immediately replace the entire project.
+
+First understand what already works, what is broken, and what is missing.
+
+Then implement the complete platform incrementally, preserving the current website and production data.
+
+Prioritize correctness, security, real functionality, performance, responsive design, reliable synchronization and maintainability over simply generating large amounts of code.
+
+The final outcome must be a reliable, production-ready GovCareer ecosystem consisting of:
+
+1. Existing GovCareer website, upgraded without destroying its identity.
+2. Premium native Android application.
+3. One shared backend and database.
+4. Secure Firebase authentication.
+5. Fully functional two-admin Super Admin console.
+6. Automatic verified job and career-opportunity collection.
+7. Automatic deadline and expiry management.
+8. Website-to-Android synchronization.
+9. Reliable push notifications.
+10. Direct APK download and secure update management.
+
+Do not stop at a plan. After completing the repository audit, proceed with implementation phase by phase, test each phase, fix discovered issues and maintain a working project throughout.

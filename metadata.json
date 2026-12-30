@@ -1,0 +1,6 @@
+{
+  "name": "GovCareer",
+  "description": "Every Opportunity. Every Career. One Platform. India-wide government recruitment intelligence platform with verified notifications, rule-based eligibility checking, exam tracking, preparation studio, and admin verification.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

@@ -1,0 +1,795 @@
+import React, { useCallback, useEffect, useRef, useState } from 'react';
+import {
+  BellRing,
+  CheckCircle2,
+  Loader2,
+  Megaphone,
+  RefreshCw,
+  RotateCcw,
+  Send,
+  ShieldCheck,
+  Smartphone,
+  Trash2,
+  Upload,
+} from 'lucide-react';
+import type {
+  AndroidAppRelease,
+  NotificationCampaign,
+  SyncManifest,
+  WebsiteAnnouncement,
+} from '../../types/govcareer';
+
+export type PlatformSubMode = 'releases' | 'announcements' | 'notifications';
+
+interface AdminPlatformSectionProps {
+  mode: PlatformSubMode;
+  isSuperAdmin: boolean;
+  authFetch: (input: string, init?: RequestInit) => Promise<Response>;
+  onSuccessMessage: (msg: string) => void;
+  onErrorMessage: (msg: string) => void;
+  onRefreshAudit?: () => void;
+}
+
+function formatBytes(bytes: number): string {
+  if (!Number.isFinite(bytes) || bytes <= 0) return '0 KB';
+  const mb = bytes / (1024 * 1024);
+  if (mb >= 1) return `${mb.toFixed(2)} MB`;
+  return `${(bytes / 1024).toFixed(1)} KB`;
+}
+
+export const AdminPlatformSection: React.FC<AdminPlatformSectionProps> = ({
+  mode,
+  isSuperAdmin,
+  authFetch,
+  onSuccessMessage,
+  onErrorMessage,
+  onRefreshAudit,
+}) => {
+  const [manifest, setManifest] = useState<SyncManifest | null>(null);
+  const [releases, setReleases] = useState<AndroidAppRelease[]>([]);
+  const [storageInfo, setStorageInfo] = useState<{
+    backend: 's3' | 'gcs' | 'disk';
+    durable: boolean;
+    isEphemeralDisk: boolean;
+    locationLabel: string;
+    warning: string | null;
+  } | null>(null);
+  const [announcements, setAnnouncements] = useState<WebsiteAnnouncement[]>([]);
+  const [campaigns, setCampaigns] = useState<NotificationCampaign[]>([]);
+  const [fcmConfigured, setFcmConfigured] = useState(false);
+  const [loading, setLoading] = useState(false);
+
+  // APK upload state
+  const fileInputRef = useRef<HTMLInputElement | null>(null);
+  const [apkFile, setApkFile] = useState<File | null>(null);
+  const [versionName, setVersionName] = useState('');
+  const [versionCode, setVersionCode] = useState('');
+  const [minSupportedCode, setMinSupportedCode] = useState('1');
+  const [isMandatory, setIsMandatory] = useState(false);
+  const [supportedAndroid, setSupportedAndroid] = useState('Android 8.0+ (API 26+)');
+  const [signingCertSha256, setSigningCertSha256] = useState('');
+  const [releaseNotes, setReleaseNotes] = useState('');
+  const [uploading, setUploading] = useState(false);
+  const [actionId, setActionId] = useState<string | null>(null);
+
+  // Announcement form state
+  const [annTitle, setAnnTitle] = useState('');
+  const [annMessage, setAnnMessage] = useState('');
+  const [annType, setAnnType] = useState<WebsiteAnnouncement['type']>('info');
+  const [annPriority, setAnnPriority] = useState<WebsiteAnnouncement['priority']>('normal');
+  const [annCtaLabel, setAnnCtaLabel] = useState('');
+  const [annCtaUrl, setAnnCtaUrl] = useState('');
+  const [annExpiresAt, setAnnExpiresAt] = useState('');
+  const [annShowHome, setAnnShowHome] = useState(true);
+  const [annShowApp, setAnnShowApp] = useState(true);
+  const [savingAnn, setSavingAnn] = useState(false);
+
+  // Campaign form state
+  const [cmpTitle, setCmpTitle] = useState('');
+  const [cmpBody, setCmpBody] = useState('');
+  const [cmpCategory, setCmpCategory] = useState('recruitment');
+  const [cmpTopic, setCmpTopic] = useState('all_jobs');
+  const [cmpDeepLink, setCmpDeepLink] = useState('govcareer://explore');
+  const [stagingCmp, setStagingCmp] = useState(false);
+
+  const loadData = useCallback(async () => {
+    setLoading(true);
+    try {
+      const manifestRes = await fetch('/api/app/sync/manifest', { cache: 'no-store' });
+      if (manifestRes.ok) setManifest((await manifestRes.json()) as SyncManifest);
+
+      if (mode === 'releases') {
+        const res = await authFetch('/api/admin/releases');
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok) {
+          throw new Error(data.error || `Unable to load Android release history (HTTP ${res.status}).`);
+        }
+        setReleases(Array.isArray(data.items) ? (data.items as AndroidAppRelease[]) : []);
+        if (data.storageInfo) {
+          setStorageInfo(data.storageInfo);
+        }
+      } else if (mode === 'announcements') {
+        const res = await authFetch('/api/admin/announcements');
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok) {
+          throw new Error(data.error || `Unable to load announcements (HTTP ${res.status}).`);
+        }
+        setAnnouncements(Array.isArray(data.items) ? (data.items as WebsiteAnnouncement[]) : []);
+      } else if (mode === 'notifications') {
+        const res = await authFetch('/api/admin/notifications/campaigns');
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok) {
+          throw new Error(data.error || `Unable to load push campaigns (HTTP ${res.status}).`);
+        }
+        setCampaigns(Array.isArray(data.items) ? (data.items as NotificationCampaign[]) : []);
+        setFcmConfigured(Boolean(data.fcmConfigured));
+      }
+    } catch (err) {
+      onErrorMessage(err instanceof Error ? err.message : 'Unable to load platform data.');
+    } finally {
+      setLoading(false);
+    }
+  }, [authFetch, mode, onErrorMessage]);
+
+  useEffect(() => {
+    void loadData();
+  }, [loadData]);
+
+  const handleUploadApk = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!apkFile) {
+      onErrorMessage('Select a signed Android .apk binary file first.');
+      return;
+    }
+    if (!apkFile.name.toLowerCase().endsWith('.apk')) {
+      onErrorMessage('Only .apk files are accepted.');
+      return;
+    }
+    setUploading(true);
+    onErrorMessage('');
+    onSuccessMessage('');
+    try {
+      const qs = new URLSearchParams({
+        packageName: 'in.govcareer.app',
+        versionName: versionName.trim(),
+        versionCode: versionCode.trim(),
+        minSupportedVersionCode: minSupportedCode.trim() || '1',
+        isMandatory: isMandatory ? 'true' : 'false',
+        supportedAndroid: supportedAndroid.trim() || 'Android 8.0+ (API 26+)',
+        releaseNotes: releaseNotes.trim() || 'Stability and synchronization improvements.',
+        signingCertSha256: signingCertSha256.trim(),
+      });
+      const buf = await apkFile.arrayBuffer();
+      const res = await authFetch(`/api/admin/releases/upload?${qs.toString()}`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/vnd.android.package-archive' },
+        body: buf,
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || 'APK upload failed.');
+      onSuccessMessage(`Uploaded APK v${versionName.trim()} (${versionCode.trim()}) — SHA-256 verified and staged for approval.`);
+      setApkFile(null);
+      if (fileInputRef.current) fileInputRef.current.value = '';
+      setVersionName('');
+      setVersionCode('');
+      setReleaseNotes('');
+      setSigningCertSha256('');
+      setIsMandatory(false);
+      await loadData();
+      onRefreshAudit?.();
+    } catch (err) {
+      onErrorMessage(err instanceof Error ? err.message : 'APK upload failed.');
+    } finally {
+      setUploading(false);
+    }
+  };
+
+  const handleReleaseAction = async (id: string, action: 'approve' | 'publish' | 'rollback') => {
+    setActionId(`${id}:${action}`);
+    onErrorMessage('');
+    onSuccessMessage('');
+    try {
+      const res = await authFetch(`/api/admin/releases/${encodeURIComponent(id)}/${action}`, {
+        method: 'POST',
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || `Unable to ${action} release.`);
+      onSuccessMessage(`Release ${id} ${action === 'rollback' ? 'rolled back' : `${action}d`}.`);
+      await loadData();
+      onRefreshAudit?.();
+    } catch (err) {
+      onErrorMessage(err instanceof Error ? err.message : `Unable to ${action} release.`);
+    } finally {
+      setActionId(null);
+    }
+  };
+
+  const handleCreateAnnouncement = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setSavingAnn(true);
+    onErrorMessage('');
+    onSuccessMessage('');
+    try {
+      const res = await authFetch('/api/admin/announcements', {
+        method: 'POST',
+        body: JSON.stringify({
+          title: annTitle.trim(),
+          message: annMessage.trim(),
+          type: annType,
+          priority: annPriority,
+          ctaLabel: annCtaLabel.trim(),
+          ctaUrl: annCtaUrl.trim(),
+          expiresAt: annExpiresAt.trim(),
+          active: true,
+          showOnHome: annShowHome,
+          showInApp: annShowApp,
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || 'Unable to publish announcement.');
+      onSuccessMessage(`Announcement "${annTitle.trim()}" published to website & Android sync feed.`);
+      setAnnTitle('');
+      setAnnMessage('');
+      setAnnCtaLabel('');
+      setAnnCtaUrl('');
+      setAnnExpiresAt('');
+      await loadData();
+      onRefreshAudit?.();
+    } catch (err) {
+      onErrorMessage(err instanceof Error ? err.message : 'Unable to save announcement.');
+    } finally {
+      setSavingAnn(false);
+    }
+  };
+
+  const handleDeleteAnnouncement = async (id: string) => {
+    setActionId(id);
+    try {
+      const res = await authFetch(`/api/admin/announcements/${encodeURIComponent(id)}`, {
+        method: 'DELETE',
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || 'Unable to delete announcement.');
+      onSuccessMessage('Announcement removed.');
+      await loadData();
+      onRefreshAudit?.();
+    } catch (err) {
+      onErrorMessage(err instanceof Error ? err.message : 'Unable to delete announcement.');
+    } finally {
+      setActionId(null);
+    }
+  };
+
+  const handleStageCampaign = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setStagingCmp(true);
+    onErrorMessage('');
+    onSuccessMessage('');
+    try {
+      const res = await authFetch('/api/admin/notifications/campaign', {
+        method: 'POST',
+        body: JSON.stringify({
+          title: cmpTitle.trim(),
+          body: cmpBody.trim(),
+          category: cmpCategory,
+          targetTopic: cmpTopic.trim(),
+          deepLink: cmpDeepLink.trim() || 'govcareer://explore',
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || 'Unable to stage campaign.');
+      onSuccessMessage(data.note || 'Push notification campaign staged.');
+      setCmpTitle('');
+      setCmpBody('');
+      await loadData();
+      onRefreshAudit?.();
+    } catch (err) {
+      onErrorMessage(err instanceof Error ? err.message : 'Unable to stage campaign.');
+    } finally {
+      setStagingCmp(false);
+    }
+  };
+
+  return (
+    <div className="space-y-6">
+      {/* Unified Version Matrix */}
+      <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+        <div className="rounded-2xl bg-white border border-[#7050D8]/12 p-4">
+          <p className="text-[11px] font-semibold text-[#77718B]">Website Version</p>
+          <p className="mt-1 font-display text-xl font-bold text-[#211B35] font-mono-num">
+            v{manifest?.websiteVersion || '2.4.0'}
+          </p>
+          <p className="text-[11px] text-[#77718B] mt-0.5">React + Express single backend</p>
+        </div>
+        <div className="rounded-2xl bg-white border border-[#7050D8]/12 p-4">
+          <p className="text-[11px] font-semibold text-[#77718B]">Content Sync Version</p>
+          <p className="mt-1 font-display text-xl font-bold text-[#7050D8] font-mono-num">
+            {manifest?.contentVersion || '—'}
+          </p>
+          <p className="text-[11px] text-[#77718B] mt-0.5 font-mono-num">
+            {manifest ? `${manifest.activeJobsCount} active · ${manifest.sourcesCount} sources` : 'Checking…'}
+          </p>
+        </div>
+        <div className="rounded-2xl bg-white border border-[#7050D8]/12 p-4">
+          <p className="text-[11px] font-semibold text-[#77718B]">Latest Android APK</p>
+          <p className="mt-1 font-display text-xl font-bold text-[#211B35] font-mono-num">
+            {manifest?.latestAndroidRelease
+              ? `v${manifest.latestAndroidRelease.versionName} (${manifest.latestAndroidRelease.versionCode})`
+              : 'Not published'}
+          </p>
+          <p className="text-[11px] text-[#77718B] mt-0.5">
+            {manifest?.latestAndroidRelease ? 'Live at /api/app/download/latest' : 'Upload signed build below'}
+          </p>
+        </div>
+      </div>
+
+      {/* MODE 1: ANDROID APK RELEASES */}
+      {mode === 'releases' && (
+        <div className="space-y-6">
+          <form
+            onSubmit={handleUploadApk}
+            className="rounded-3xl bg-white border border-[#7050D8]/12 p-6 space-y-4"
+          >
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex items-center gap-2">
+                <Smartphone className="w-5 h-5 text-[#7050D8]" />
+                <h2 className="font-display text-lg font-bold text-[#211B35]">
+                  Upload Signed Android APK Release
+                </h2>
+              </div>
+              <button
+                type="button"
+                onClick={() => void loadData()}
+                className="inline-flex items-center gap-1.5 text-xs font-semibold text-[#7050D8] hover:underline cursor-pointer"
+              >
+                <RefreshCw className={`w-3.5 h-3.5 ${loading ? 'animate-spin' : ''}`} />
+                Refresh
+              </button>
+            </div>
+            <p className="text-xs text-[#77718B] leading-relaxed">
+              Server validates ZIP/APK archive magic bytes, computes the authoritative SHA-256 checksum, confines storage outside public web root, and requires explicit Approve → Publish steps. Only authorised Super Administrators can upload or publish builds.
+            </p>
+
+            {storageInfo && (
+              <div
+                className={`rounded-xl border p-3 text-xs leading-relaxed ${
+                  storageInfo.durable
+                    ? 'bg-[#F0FDF4] border-[#BBF7D0] text-[#166534]'
+                    : 'bg-[#FEF3C7] border-[#FDE68A] text-[#92400E]'
+                }`}
+              >
+                <p className="font-semibold">
+                  Storage Backend: {storageInfo.locationLabel}
+                  {storageInfo.durable ? ' · Durable across restarts' : ' · Ephemeral warning'}
+                </p>
+                {storageInfo.warning && <p className="mt-1">{storageInfo.warning}</p>}
+              </div>
+            )}
+
+            {!isSuperAdmin ? (
+              <div className="rounded-xl bg-[#FEF3C7] border border-[#FDE68A] p-3 text-xs font-semibold text-[#92400E]">
+                Super Administrator access is required to upload, approve, or publish APK binaries.
+              </div>
+            ) : (
+              <>
+                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+                  <input
+                    required
+                    value={versionName}
+                    onChange={(e) => setVersionName(e.target.value)}
+                    placeholder="Version Name (e.g. 1.0.0)"
+                    className="h-10 px-3 rounded-xl bg-[#FAF9FD] border border-[#7050D8]/15 text-xs"
+                  />
+                  <input
+                    required
+                    type="number"
+                    min={1}
+                    value={versionCode}
+                    onChange={(e) => setVersionCode(e.target.value)}
+                    placeholder="Version Code (e.g. 1)"
+                    className="h-10 px-3 rounded-xl bg-[#FAF9FD] border border-[#7050D8]/15 text-xs"
+                  />
+                  <input
+                    required
+                    type="number"
+                    min={1}
+                    value={minSupportedCode}
+                    onChange={(e) => setMinSupportedCode(e.target.value)}
+                    placeholder="Min Supported Code"
+                    className="h-10 px-3 rounded-xl bg-[#FAF9FD] border border-[#7050D8]/15 text-xs"
+                  />
+                  <input
+                    value={supportedAndroid}
+                    onChange={(e) => setSupportedAndroid(e.target.value)}
+                    placeholder="Android 8.0+ (API 26+)"
+                    className="h-10 px-3 rounded-xl bg-[#FAF9FD] border border-[#7050D8]/15 text-xs"
+                  />
+                </div>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <input
+                    ref={fileInputRef}
+                    type="file"
+                    accept=".apk,application/vnd.android.package-archive"
+                    onChange={(e) => setApkFile(e.target.files?.[0] || null)}
+                    className="h-10 px-3 py-2 rounded-xl bg-[#FAF9FD] border border-[#7050D8]/15 text-xs"
+                  />
+                  <input
+                    value={signingCertSha256}
+                    onChange={(e) => setSigningCertSha256(e.target.value)}
+                    placeholder="Optional Signing Certificate SHA-256 fingerprint"
+                    className="h-10 px-3 rounded-xl bg-[#FAF9FD] border border-[#7050D8]/15 text-xs font-mono-num"
+                  />
+                </div>
+                <textarea
+                  rows={3}
+                  required
+                  value={releaseNotes}
+                  onChange={(e) => setReleaseNotes(e.target.value)}
+                  placeholder="Release notes shown on the public /app download page and inside the Android update prompt…"
+                  className="w-full p-3 rounded-xl bg-[#FAF9FD] border border-[#7050D8]/15 text-xs"
+                />
+                <div className="flex flex-wrap items-center justify-between gap-3">
+                  <label className="inline-flex items-center gap-2 text-xs font-medium text-[#211B35] cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={isMandatory}
+                      onChange={(e) => setIsMandatory(e.target.checked)}
+                      className="rounded border-[#D9C8FF] text-[#7050D8]"
+                    />
+                    Mandatory update (block older builds below min supported code)
+                  </label>
+                  <button
+                    type="submit"
+                    disabled={uploading || !apkFile}
+                    className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl cta-violet text-white text-xs font-semibold cursor-pointer disabled:opacity-60"
+                  >
+                    {uploading ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Upload className="w-3.5 h-3.5" />}
+                    {uploading ? 'Uploading & Hashing…' : 'Upload & Stage APK'}
+                  </button>
+                </div>
+              </>
+            )}
+          </form>
+
+          <div className="rounded-3xl bg-white border border-[#7050D8]/12 overflow-hidden">
+            <div className="px-6 py-4 border-b border-[#7050D8]/10 flex items-center justify-between">
+              <h3 className="font-display text-base font-bold text-[#211B35]">Release History</h3>
+              <span className="text-xs text-[#77718B] font-mono-num">{releases.length} build(s)</span>
+            </div>
+            <div className="overflow-x-auto">
+              <table className="w-full text-left text-xs">
+                <thead className="bg-[#FAF9FD] text-[#77718B] font-semibold">
+                  <tr>
+                    <th className="py-3 px-4">Version</th>
+                    <th className="py-3 px-4">Status</th>
+                    <th className="py-3 px-4">Size</th>
+                    <th className="py-3 px-4">SHA-256</th>
+                    <th className="py-3 px-4">Downloads</th>
+                    <th className="py-3 px-4 text-right">Actions</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-[#7050D8]/10">
+                  {releases.map((rel) => (
+                    <tr key={rel.id}>
+                      <td className="py-3 px-4">
+                        <p className="font-bold text-[#211B35] font-mono-num">
+                          v{rel.versionName} ({rel.versionCode})
+                        </p>
+                        <p className="text-[11px] text-[#77718B]">
+                          Min code {rel.minSupportedVersionCode} {rel.isMandatory ? '· Mandatory' : '· Optional'}
+                        </p>
+                      </td>
+                      <td className="py-3 px-4">
+                        <span
+                          className={`inline-flex items-center px-2 py-0.5 rounded-lg text-[11px] font-semibold capitalize ${
+                            rel.status === 'published'
+                              ? 'bg-[#DCFCE7] text-[#15803D]'
+                              : rel.status === 'approved'
+                              ? 'bg-[#F3EEFF] text-[#7050D8]'
+                              : rel.status === 'rolled_back'
+                              ? 'bg-[#FEF2F2] text-[#B91C1C]'
+                              : 'bg-[#FAF9FD] text-[#77718B]'
+                          }`}
+                        >
+                          {rel.status.replace('_', ' ')}
+                        </span>
+                        {rel.binaryPresent === false ? (
+                          <p className="text-[10px] font-semibold text-[#B91C1C] mt-1">
+                            Binary missing — re-upload required
+                          </p>
+                        ) : (
+                          <p className="text-[10px] text-[#77718B] mt-1">
+                            {rel.storageBackend === 's3'
+                              ? 'Stored in S3/R2'
+                              : rel.storageBackend === 'gcs'
+                              ? 'Stored in GCS'
+                              : 'Stored on server disk'}
+                          </p>
+                        )}
+                      </td>
+                      <td className="py-3 px-4 font-mono-num text-[#77718B]">{formatBytes(rel.fileSizeBytes)}</td>
+                      <td className="py-3 px-4 font-mono-num text-[10px] text-[#77718B]">
+                        {rel.sha256.slice(0, 14)}…
+                      </td>
+                      <td className="py-3 px-4 font-mono-num text-[#211B35]">{rel.downloadCount || 0}</td>
+                      <td className="py-3 px-4 text-right space-x-2 whitespace-nowrap">
+                        {isSuperAdmin && rel.status === 'pending_approval' && (
+                          <button
+                            type="button"
+                            disabled={actionId === `${rel.id}:approve`}
+                            onClick={() => void handleReleaseAction(rel.id, 'approve')}
+                            className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-[#F3EEFF] text-[#7050D8] font-semibold cursor-pointer disabled:opacity-50"
+                          >
+                            <ShieldCheck className="w-3.5 h-3.5" />
+                            Approve
+                          </button>
+                        )}
+                        {isSuperAdmin && (rel.status === 'approved' || rel.status === 'rolled_back') && (
+                          <button
+                            type="button"
+                            disabled={actionId === `${rel.id}:publish`}
+                            onClick={() => void handleReleaseAction(rel.id, 'publish')}
+                            className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg cta-violet text-white font-semibold cursor-pointer disabled:opacity-50"
+                          >
+                            <CheckCircle2 className="w-3.5 h-3.5" />
+                            Publish
+                          </button>
+                        )}
+                        {isSuperAdmin && rel.status === 'published' && (
+                          <button
+                            type="button"
+                            disabled={actionId === `${rel.id}:rollback`}
+                            onClick={() => void handleReleaseAction(rel.id, 'rollback')}
+                            className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-[#FEF2F2] text-[#B91C1C] font-semibold cursor-pointer disabled:opacity-50"
+                          >
+                            <RotateCcw className="w-3.5 h-3.5" />
+                            Rollback
+                          </button>
+                        )}
+                      </td>
+                    </tr>
+                  ))}
+                  {releases.length === 0 && (
+                    <tr>
+                      <td colSpan={6} className="py-8 text-center text-[#77718B]">
+                        No Android APK releases uploaded yet. Compile a signed release from <span className="font-mono-num">/android</span> in Android Studio, then upload it above.
+                      </td>
+                    </tr>
+                  )}
+                </tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* MODE 2: WEBSITE & IN-APP ANNOUNCEMENTS */}
+      {mode === 'announcements' && (
+        <div className="space-y-6">
+          <form
+            onSubmit={handleCreateAnnouncement}
+            className="rounded-3xl bg-white border border-[#7050D8]/12 p-6 space-y-4"
+          >
+            <div className="flex items-center gap-2">
+              <Megaphone className="w-5 h-5 text-[#7050D8]" />
+              <h2 className="font-display text-lg font-bold text-[#211B35]">
+                Publish Announcement Banner
+              </h2>
+            </div>
+            <p className="text-xs text-[#77718B]">
+              Banners published here appear dynamically on the GovCareer website header and inside the native Android app feed (`/api/content/announcements`).
+            </p>
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+              <input
+                required
+                value={annTitle}
+                onChange={(e) => setAnnTitle(e.target.value)}
+                placeholder="Short Headline"
+                className="h-10 px-3 rounded-xl bg-[#FAF9FD] border border-[#7050D8]/15 text-xs sm:col-span-2"
+              />
+              <select
+                value={annType}
+                onChange={(e) => setAnnType(e.target.value as WebsiteAnnouncement['type'])}
+                className="h-10 px-3 rounded-xl bg-[#FAF9FD] border border-[#7050D8]/15 text-xs"
+              >
+                <option value="info">General Info</option>
+                <option value="alert">Important Alert</option>
+                <option value="exam">Exam Update</option>
+                <option value="result">Result Notice</option>
+                <option value="deadline">Deadline Reminder</option>
+                <option value="app_update">App Release</option>
+              </select>
+              <select
+                value={annPriority}
+                onChange={(e) => setAnnPriority(e.target.value as WebsiteAnnouncement['priority'])}
+                className="h-10 px-3 rounded-xl bg-[#FAF9FD] border border-[#7050D8]/15 text-xs"
+              >
+                <option value="normal">Normal Priority</option>
+                <option value="high">High Priority (Dark Banner)</option>
+              </select>
+            </div>
+            <input
+              required
+              value={annMessage}
+              onChange={(e) => setAnnMessage(e.target.value)}
+              placeholder="Announcement body text (concise, factual, verifiable)"
+              className="w-full h-10 px-3 rounded-xl bg-[#FAF9FD] border border-[#7050D8]/15 text-xs"
+            />
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+              <input
+                value={annCtaLabel}
+                onChange={(e) => setAnnCtaLabel(e.target.value)}
+                placeholder="Optional Button Label (e.g. Download App)"
+                className="h-10 px-3 rounded-xl bg-[#FAF9FD] border border-[#7050D8]/15 text-xs"
+              />
+              <input
+                value={annCtaUrl}
+                onChange={(e) => setAnnCtaUrl(e.target.value)}
+                placeholder="Optional Path or https:// URL (e.g. /app)"
+                className="h-10 px-3 rounded-xl bg-[#FAF9FD] border border-[#7050D8]/15 text-xs"
+              />
+              <input
+                type="date"
+                value={annExpiresAt}
+                onChange={(e) => setAnnExpiresAt(e.target.value)}
+                aria-label="Optional expiry date"
+                className="h-10 px-3 rounded-xl bg-[#FAF9FD] border border-[#7050D8]/15 text-xs"
+              />
+            </div>
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div className="flex items-center gap-4 text-xs text-[#211B35]">
+                <label className="inline-flex items-center gap-1.5 cursor-pointer">
+                  <input type="checkbox" checked={annShowHome} onChange={(e) => setAnnShowHome(e.target.checked)} />
+                  Show on Website
+                </label>
+                <label className="inline-flex items-center gap-1.5 cursor-pointer">
+                  <input type="checkbox" checked={annShowApp} onChange={(e) => setAnnShowApp(e.target.checked)} />
+                  Show in Android App
+                </label>
+              </div>
+              <button
+                type="submit"
+                disabled={savingAnn}
+                className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl cta-violet text-white text-xs font-semibold cursor-pointer disabled:opacity-60"
+              >
+                {savingAnn && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
+                Publish Announcement
+              </button>
+            </div>
+          </form>
+
+          <div className="rounded-3xl bg-white border border-[#7050D8]/12 divide-y divide-[#7050D8]/10">
+            {announcements.map((a) => (
+              <div key={a.id} className="p-4 flex items-center justify-between gap-4 text-xs">
+                <div className="min-w-0">
+                  <p className="font-bold text-[#211B35]">{a.title}</p>
+                  <p className="text-[#77718B] mt-0.5">{a.message}</p>
+                  <p className="text-[11px] text-[#7050D8] mt-1">
+                    {a.type} · {a.priority} · {a.showOnHome ? 'Web' : ''}{a.showOnHome && a.showInApp ? ' + ' : ''}{a.showInApp ? 'Android' : ''}
+                    {a.expiresAt ? ` · expires ${a.expiresAt}` : ''}
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  disabled={actionId === a.id}
+                  onClick={() => void handleDeleteAnnouncement(a.id)}
+                  className="p-2 rounded-lg text-[#B91C1C] hover:bg-[#FEF2F2] cursor-pointer disabled:opacity-50"
+                  aria-label={`Delete ${a.title}`}
+                >
+                  <Trash2 className="w-4 h-4" />
+                </button>
+              </div>
+            ))}
+            {announcements.length === 0 && (
+              <p className="p-8 text-center text-xs text-[#77718B]">No active website or in-app announcements published.</p>
+            )}
+          </div>
+        </div>
+      )}
+
+      {/* MODE 3: PUSH NOTIFICATION CAMPAIGNS */}
+      {mode === 'notifications' && (
+        <div className="space-y-6">
+          <div className="rounded-2xl bg-[#F3EEFF]/60 border border-[#D9C8FF] p-4 flex items-start gap-3 text-xs">
+            <BellRing className="w-4 h-4 text-[#7050D8] shrink-0 mt-0.5" />
+            <div className="space-y-1">
+              <p className="font-bold text-[#211B35]">
+                FCM HTTP v1 Delivery Status:{' '}
+                <span className={fcmConfigured ? 'text-[#15803D]' : 'text-[#B45309]'}>
+                  {fcmConfigured ? 'HTTP v1 enabled & configured on server' : 'Audit queue staging mode (FCM HTTP v1 credentials not enabled)'}
+                </span>
+              </p>
+              <p className="text-[#77718B] leading-relaxed">
+                Android devices register tokens securely at <span className="font-mono-num">/api/notifications/register-device</span>. To enable live FCM HTTP v1 push dispatch on Render, configure <span className="font-mono-num">FIREBASE_PROJECT_ID</span>, <span className="font-mono-num">FIREBASE_CLIENT_EMAIL</span>, <span className="font-mono-num">FIREBASE_PRIVATE_KEY</span>, and <span className="font-mono-num">FCM_ENABLED=true</span> (never committed to Git).
+              </p>
+            </div>
+          </div>
+
+          <form
+            onSubmit={handleStageCampaign}
+            className="rounded-3xl bg-white border border-[#7050D8]/12 p-6 space-y-4"
+          >
+            <h2 className="font-display text-lg font-bold text-[#211B35]">
+              Stage Notification Campaign
+            </h2>
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+              <input
+                required
+                value={cmpTitle}
+                onChange={(e) => setCmpTitle(e.target.value)}
+                placeholder="Push Title"
+                className="h-10 px-3 rounded-xl bg-[#FAF9FD] border border-[#7050D8]/15 text-xs sm:col-span-2"
+              />
+              <select
+                value={cmpCategory}
+                onChange={(e) => setCmpCategory(e.target.value)}
+                className="h-10 px-3 rounded-xl bg-[#FAF9FD] border border-[#7050D8]/15 text-xs"
+              >
+                <option value="recruitment">New Verified Jobs</option>
+                <option value="army_agniveer">Indian Army &amp; Agniveer</option>
+                <option value="banking_railways">Banking &amp; Railways</option>
+                <option value="deadline">Closing-Date Reminders</option>
+                <option value="admit_card">Admit Cards</option>
+                <option value="exam">Exam Announcements</option>
+                <option value="answer_key">Answer Keys</option>
+                <option value="result">Results</option>
+                <option value="announcement">Important Announcements</option>
+                <option value="app_update">App Update</option>
+              </select>
+              <input
+                required
+                value={cmpTopic}
+                onChange={(e) => setCmpTopic(e.target.value)}
+                placeholder="Topic (e.g. all_jobs, railways)"
+                className="h-10 px-3 rounded-xl bg-[#FAF9FD] border border-[#7050D8]/15 text-xs font-mono-num"
+              />
+            </div>
+            <input
+              required
+              value={cmpBody}
+              onChange={(e) => setCmpBody(e.target.value)}
+              placeholder="Notification body message"
+              className="w-full h-10 px-3 rounded-xl bg-[#FAF9FD] border border-[#7050D8]/15 text-xs"
+            />
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <input
+                value={cmpDeepLink}
+                onChange={(e) => setCmpDeepLink(e.target.value)}
+                placeholder="Deep link (e.g. govcareer://explore)"
+                className="h-10 px-3 rounded-xl bg-[#FAF9FD] border border-[#7050D8]/15 text-xs font-mono-num flex-1 min-w-[220px]"
+              />
+              <button
+                type="submit"
+                disabled={stagingCmp}
+                className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl cta-violet text-white text-xs font-semibold cursor-pointer disabled:opacity-60"
+              >
+                {stagingCmp ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Send className="w-3.5 h-3.5" />}
+                Stage Campaign
+              </button>
+            </div>
+          </form>
+
+          <div className="rounded-3xl bg-white border border-[#7050D8]/12 divide-y divide-[#7050D8]/10">
+            {campaigns.map((c) => (
+              <div key={c.id} className="p-4 flex items-center justify-between gap-4 text-xs">
+                <div className="min-w-0">
+                  <p className="font-bold text-[#211B35]">{c.title}</p>
+                  <p className="text-[#77718B] mt-0.5">{c.body}</p>
+                  <p className="text-[11px] text-[#7050D8] font-mono-num mt-1">
+                    topic: {c.targetTopic} · link: {c.deepLink}
+                  </p>
+                </div>
+                <span className="px-2.5 py-1 rounded-lg bg-[#F3EEFF] text-[#7050D8] font-semibold capitalize shrink-0">
+                  {c.status}
+                </span>
+              </div>
+            ))}
+            {campaigns.length === 0 && (
+              <p className="p-8 text-center text-xs text-[#77718B]">No notification campaigns staged yet.</p>
+            )}
+          </div>
+        </div>
+      )}
+    </div>
+  );
+};

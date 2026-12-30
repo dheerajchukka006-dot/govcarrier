@@ -1,0 +1,814 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Global Safety Net: Default-deny catch-all
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // ===============================================================
+    // Core Identity & Validation Primitives
+    // ===============================================================
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerified() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isOwner(userId) {
+      return isSignedIn() && request.auth.uid == userId;
+    }
+
+    // Exact two-account Super Administrator allowlist (case-insensitive normalized, email_verified required).
+    // NO unrestricted domain matching.
+    function isAllowlistedSuperAdminEmail(email) {
+      return email is string && (
+        email.lower() == 'dheerajchukka886@gmail.com'
+        || email.lower() == '325103310057@gvpce.ac.in'
+      );
+    }
+
+    function isBootstrappedAdmin() {
+      return isVerified()
+        && request.auth.token.email is string
+        && isAllowlistedSuperAdminEmail(request.auth.token.email);
+    }
+
+    function hasAdminDoc() {
+      return isVerified() && exists(/databases/$(database)/documents/admins/$(request.auth.uid));
+    }
+
+    function adminDocRole() {
+      return get(/databases/$(database)/documents/admins/$(request.auth.uid)).data.role;
+    }
+
+    function isAdmin() {
+      return isBootstrappedAdmin() || (
+        hasAdminDoc() && adminDocRole() in ['admin', 'verifier', 'moderator']
+      );
+    }
+
+    function isOperationalAdmin() {
+      return isBootstrappedAdmin() || (
+        hasAdminDoc() && adminDocRole() == 'admin'
+      );
+    }
+
+    function isRecruitmentAdmin() {
+      return isBootstrappedAdmin() || (
+        hasAdminDoc() && adminDocRole() in ['admin', 'verifier']
+      );
+    }
+
+    function isSuperAdmin() {
+      return isBootstrappedAdmin();
+    }
+
+    function isOptionalString(data, field, maxLen) {
+      return !(field in data) || (data[field] is string && data[field].size() <= maxLen);
+    }
+
+    function isOptionalNumber(data, field, minVal, maxVal) {
+      return !(field in data) || (data[field] is number && data[field] >= minVal && data[field] <= maxVal);
+    }
+
+    function isOptionalBool(data, field) {
+      return !(field in data) || data[field] is bool;
+    }
+
+    function isOptionalStringList(data, field, maxItems) {
+      return !(field in data) || (
+        data[field] is list
+        && data[field].size() <= maxItems
+        && (data[field].size() == 0 || data[field][0] is string)
+      );
+    }
+
+    // ===============================================================
+    // Entity Validation Blueprints
+    // ===============================================================
+
+    function isValidUserProfile(data) {
+      return data.uid is string
+        && isValidId(data.uid)
+        && data.email is string && data.email.size() >= 3 && data.email.size() <= 180
+        && data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 120
+        && data.role in ['candidate', 'moderator', 'verifier', 'admin', 'super_admin']
+        && isOptionalString(data, 'photoURL', 500)
+        && isOptionalString(data, 'dob', 20)
+        && isOptionalString(data, 'nationality', 60)
+        && isOptionalString(data, 'state', 80)
+        && (!('category' in data) || data.category in ['UR', 'OBC', 'SC', 'ST', 'EWS', 'PwBD', ''])
+        && isOptionalString(data, 'highestQualification', 80)
+        && isOptionalString(data, 'stream', 80)
+        && isOptionalNumber(data, 'marksPercent', 0, 100)
+        && isOptionalNumber(data, 'experienceYears', 0, 60)
+        && isOptionalStringList(data, 'skills', 25)
+        && isOptionalStringList(data, 'preferredLocations', 15)
+        && isOptionalStringList(data, 'preferredCategories', 15)
+        && isOptionalBool(data, 'notifyEmail')
+        && isOptionalBool(data, 'notifyInApp')
+        && (!('authProvider' in data) || data.authProvider in ['google.com', 'password', 'other'])
+        && isOptionalBool(data, 'emailVerified')
+        && (!('accountStatus' in data) || data.accountStatus in ['active', 'suspended'])
+        && isOptionalString(data, 'suspensionReason', 400)
+        && isOptionalString(data, 'suspendedAt', 40)
+        && isOptionalString(data, 'suspendedBy', 180)
+        && isOptionalString(data, 'lastLoginAt', 40)
+        && isOptionalString(data, 'lastActivityAt', 40)
+        && isOptionalString(data, 'creationSource', 60)
+        && isOptionalNumber(data, 'profileCompletion', 0, 100)
+        && isOptionalNumber(data, 'savedJobCount', 0, 10000)
+        && isOptionalNumber(data, 'applicationCount', 0, 10000)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidAdminRecord(data) {
+      return data.uid is string && isValidId(data.uid)
+        && data.email is string && data.email.size() >= 3 && data.email.size() <= 180
+        && data.role in ['moderator', 'verifier', 'admin', 'super_admin']
+        && (data.role != 'super_admin' || isAllowlistedSuperAdminEmail(data.email))
+        && isOptionalString(data, 'grantedBy', 128)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidOrganisation(data) {
+      return data.id is string && isValidId(data.id)
+        && data.name is string && data.name.size() >= 2 && data.name.size() <= 160
+        && data.shortName is string && data.shortName.size() >= 1 && data.shortName.size() <= 40
+        && data.category is string && data.category.size() >= 2 && data.category.size() <= 60
+        && data.jurisdiction in ['central', 'state']
+        && isOptionalString(data, 'state', 80)
+        && data.officialUrl is string && data.officialUrl.size() <= 400
+        && data.recruitmentUrl is string && data.recruitmentUrl.size() <= 400
+        && isOptionalString(data, 'description', 600)
+        && data.monitoringStatus in ['manual_verification', 'ready_to_check', 'active', 'unavailable']
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidSource(data) {
+      return data.id is string && isValidId(data.id)
+        && data.orgId is string && isValidId(data.orgId)
+        && data.orgName is string && data.orgName.size() >= 2 && data.orgName.size() <= 160
+        && isOptionalString(data, 'department', 120)
+        && data.officialUrl is string && data.officialUrl.size() <= 400
+        && data.recruitmentUrl is string && data.recruitmentUrl.size() <= 400
+        && data.category is string && data.category.size() <= 60
+        && data.jurisdiction in ['central', 'state']
+        && isOptionalString(data, 'state', 80)
+        && data.method in ['manual', 'public_html', 'rss', 'official_api', 'pdf_link']
+        && isOptionalString(data, 'frequency', 40)
+        && data.healthStatus in ['healthy', 'pending', 'manual_only', 'degraded', 'unavailable']
+        && isOptionalNumber(data, 'failureCount', 0, 10000)
+        && isOptionalString(data, 'notes', 600)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidRecruitment(data) {
+      return data.id is string && isValidId(data.id)
+        && data.orgName is string && data.orgName.size() >= 2 && data.orgName.size() <= 160
+        && data.title is string && data.title.size() >= 3 && data.title.size() <= 200
+        && isOptionalString(data, 'orgId', 128)
+        && isOptionalString(data, 'postName', 160)
+        && isOptionalString(data, 'advtNo', 100)
+        && data.category is string && data.category.size() >= 2 && data.category.size() <= 60
+        && data.jurisdiction in ['central', 'state']
+        && isOptionalString(data, 'state', 80)
+        && isOptionalNumber(data, 'vacancies', 0, 500000)
+        && isOptionalString(data, 'minQualification', 80)
+        && isOptionalString(data, 'qualificationDetail', 400)
+        && isOptionalStringList(data, 'streams', 15)
+        && isOptionalNumber(data, 'minMarksPercent', 0, 100)
+        && isOptionalNumber(data, 'minAge', 14, 70)
+        && isOptionalNumber(data, 'maxAge', 14, 75)
+        && isOptionalString(data, 'ageCutoffDate', 30)
+        && isOptionalString(data, 'ageRelaxationNote', 300)
+        && isOptionalNumber(data, 'experienceYears', 0, 40)
+        && isOptionalString(data, 'salaryLabel', 160)
+        && isOptionalString(data, 'payLevel', 40)
+        && isOptionalString(data, 'applicationFee', 160)
+        && isOptionalString(data, 'startDate', 30)
+        && isOptionalString(data, 'deadline', 30)
+        && isOptionalString(data, 'originalDeadline', 30)
+        && isOptionalString(data, 'effectiveDeadline', 30)
+        && isOptionalBool(data, 'deadlineExtended')
+        && isOptionalString(data, 'publicationDate', 30)
+        && isOptionalString(data, 'lastVerifiedAt', 40)
+        && (!('sourceStatus' in data) || data.sourceStatus in ['verified', 'monitoring', 'manual_only', 'unavailable'])
+        && isOptionalString(data, 'amendmentNote', 400)
+        && isOptionalStringList(data, 'amendmentHistory', 15)
+        && isOptionalString(data, 'archivedAt', 40)
+        && isOptionalString(data, 'examDate', 80)
+        && isOptionalString(data, 'selectionProcess', 400)
+        && isOptionalString(data, 'officialPdfUrl', 500)
+        && data.officialPageUrl is string && data.officialPageUrl.size() <= 500
+        && isOptionalString(data, 'officialApplyUrl', 500)
+        && data.verificationStatus in ['pending_review', 'verified', 'published', 'amended', 'closing_soon', 'closed', 'expired', 'cancelled']
+        && isOptionalString(data, 'sourceNote', 500)
+        && isOptionalString(data, 'sourceName', 160)
+        && isOptionalString(data, 'sourceUrl', 500)
+        && isOptionalString(data, 'summary', 1500)
+        && isOptionalString(data, 'department', 120)
+        && isOptionalString(data, 'sector', 40)
+        && isOptionalString(data, 'subCategory', 80)
+        && isOptionalString(data, 'vacanciesText', 80)
+        && isOptionalString(data, 'locationText', 120)
+        && isOptionalString(data, 'workMode', 40)
+        && isOptionalString(data, 'checksum', 80)
+        && isOptionalBool(data, 'isVerified')
+        && isOptionalBool(data, 'upstreamOrigin')
+        && isOptionalString(data, 'upstreamUpdatedAt', 40)
+        && isOptionalBool(data, 'extractedByAI')
+        && data.createdBy is string && isValidId(data.createdBy)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidExamEvent(data) {
+      return data.id is string && isValidId(data.id)
+        && data.orgName is string && data.orgName.size() >= 2 && data.orgName.size() <= 160
+        && data.title is string && data.title.size() >= 3 && data.title.size() <= 200
+        && data.type in ['exam', 'deadline', 'correction', 'admit_card', 'answer_key', 'result', 'interview']
+        && isOptionalString(data, 'category', 60)
+        && isOptionalString(data, 'state', 80)
+        && data.eventDate is string && data.eventDate.size() >= 4 && data.eventDate.size() <= 30
+        && data.officialUrl is string && data.officialUrl.size() <= 500
+        && isOptionalString(data, 'instructions', 600)
+        && data.verificationStatus in ['pending_review', 'verified', 'published']
+        && data.createdBy is string && isValidId(data.createdBy)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidSavedJob(data, userId) {
+      return data.userId == userId
+        && data.recId is string && isValidId(data.recId)
+        && data.title is string && data.title.size() >= 2 && data.title.size() <= 200
+        && data.orgName is string && data.orgName.size() >= 2 && data.orgName.size() <= 160
+        && isOptionalString(data, 'category', 60)
+        && isOptionalString(data, 'deadline', 40)
+        && isOptionalString(data, 'collectionName', 60)
+        && isOptionalString(data, 'notes', 400)
+        && data.createdAt is timestamp;
+    }
+
+    function isValidApplication(data, userId) {
+      return data.id is string && isValidId(data.id)
+        && data.userId == userId
+        && isOptionalString(data, 'recId', 128)
+        && data.title is string && data.title.size() >= 2 && data.title.size() <= 200
+        && data.orgName is string && data.orgName.size() >= 2 && data.orgName.size() <= 160
+        && data.status in ['interested', 'planning', 'applied', 'correction', 'admit_card', 'exam_done', 'result_awaited', 'shortlisted', 'selected', 'not_selected']
+        && isOptionalString(data, 'deadline', 40)
+        && isOptionalString(data, 'reminderDate', 40)
+        && isOptionalString(data, 'notes', 600)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidNotification(data, userId) {
+      return data.id is string && isValidId(data.id)
+        && data.userId == userId
+        && data.title is string && data.title.size() >= 2 && data.title.size() <= 160
+        && data.body is string && data.body.size() >= 2 && data.body.size() <= 500
+        && data.type is string && data.type.size() <= 40
+        && isOptionalString(data, 'linkRecId', 128)
+        && data.isRead is bool
+        && data.createdAt is timestamp;
+    }
+
+    function isValidPrepAttempt(data, userId) {
+      return data.id is string && isValidId(data.id)
+        && data.userId == userId
+        && data.subject is string && data.subject.size() >= 2 && data.subject.size() <= 80
+        && data.totalQuestions is number && data.totalQuestions >= 1 && data.totalQuestions <= 200
+        && data.correctAnswers is number && data.correctAnswers >= 0 && data.correctAnswers <= data.totalQuestions
+        && data.scorePercent is number && data.scorePercent >= 0 && data.scorePercent <= 100
+        && data.isAIGenerated is bool
+        && data.createdAt is timestamp;
+    }
+
+    function isValidAuditLog(data) {
+      return data.id is string && isValidId(data.id)
+        && data.actorUid == request.auth.uid
+        && data.actorEmail is string && data.actorEmail.size() <= 180
+        && isOptionalString(data, 'actorRole', 40)
+        && data.action is string && data.action.size() >= 2 && data.action.size() <= 80
+        && data.targetCollection is string && data.targetCollection.size() <= 80
+        && data.targetId is string && data.targetId.size() <= 128
+        && data.summary is string && data.summary.size() <= 400
+        && (!('result' in data) || data.result in ['success', 'denied', 'failed'])
+        && isOptionalString(data, 'reason', 400)
+        && data.createdAt is timestamp;
+    }
+
+    function isValidSecurityEvent(data) {
+      return data.id is string && isValidId(data.id)
+        && isOptionalString(data, 'userId', 128)
+        && isOptionalString(data, 'userEmail', 180)
+        && data.eventType in [
+          'login_success',
+          'login_failed',
+          'logout',
+          'session_created',
+          'session_expired',
+          'email_verified',
+          'password_reset_requested',
+          'suspicious_activity',
+          'rate_limit_violation',
+          'admin_access_denied',
+          'account_suspended',
+          'account_reactivated',
+          'role_changed'
+        ]
+        && isOptionalString(data, 'authProvider', 40)
+        && isOptionalString(data, 'browserFamily', 40)
+        && isOptionalString(data, 'os', 40)
+        && isOptionalString(data, 'deviceCategory', 20)
+        && isOptionalString(data, 'approxRegion', 80)
+        && data.summary is string && data.summary.size() >= 2 && data.summary.size() <= 400
+        && data.createdAt is timestamp;
+    }
+
+    function isValidReportedIssue(data) {
+      return data.id is string && isValidId(data.id)
+        && data.reporterUid is string && isValidId(data.reporterUid)
+        && data.reporterEmail is string && data.reporterEmail.size() >= 3 && data.reporterEmail.size() <= 180
+        && data.category in ['bug', 'recruitment_error', 'account', 'security', 'other']
+        && data.subject is string && data.subject.size() >= 3 && data.subject.size() <= 160
+        && data.description is string && data.description.size() >= 5 && data.description.size() <= 1200
+        && isOptionalString(data, 'targetId', 128)
+        && data.status in ['open', 'reviewing', 'resolved', 'dismissed']
+        && isOptionalString(data, 'adminNotes', 600)
+        && isOptionalString(data, 'resolvedBy', 180)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isPublicRecruitmentStatus(status) {
+      return status in ['verified', 'published', 'amended', 'closing_soon', 'closed', 'expired', 'cancelled'];
+    }
+
+    function isValidDeviceRegistration(data, userId, deviceId) {
+      return data.deviceId == deviceId
+        && isValidId(deviceId)
+        && data.userId == userId
+        && data.platform in ['android', 'web', 'ios']
+        && isOptionalString(data, 'fcmToken', 512)
+        && isOptionalString(data, 'appVersion', 40)
+        && isOptionalStringList(data, 'topics', 20)
+        && data.enabled is bool
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidAppRelease(data) {
+      return data.id is string && isValidId(data.id)
+        && data.packageName is string && data.packageName.size() >= 3 && data.packageName.size() <= 160
+        && data.versionName is string && data.versionName.size() >= 1 && data.versionName.size() <= 40
+        && data.versionCode is number && data.versionCode >= 1 && data.versionCode <= 1000000000
+        && data.minSupportedVersionCode is number && data.minSupportedVersionCode >= 1 && data.minSupportedVersionCode <= data.versionCode
+        && data.isMandatory is bool
+        && isOptionalString(data, 'supportedAndroid', 40)
+        && isOptionalString(data, 'releaseNotes', 2000)
+        && data.sha256 is string && data.sha256.size() == 64
+        && data.fileSizeBytes is number && data.fileSizeBytes > 0 && data.fileSizeBytes <= 200000000
+        && data.fileName is string && data.fileName.size() >= 4 && data.fileName.size() <= 160
+        && data.signingVerified is bool
+        && isOptionalString(data, 'signingCertSha256', 96)
+        && data.status in ['pending_approval', 'approved', 'published', 'rolled_back', 'archived']
+        && isOptionalNumber(data, 'downloadCount', 0, 100000000)
+        && (!( 'storageBackend' in data ) || data.storageBackend in ['s3', 'gcs', 'disk'])
+        && isOptionalString(data, 'storageKey', 300)
+        && data.uploadedBy is string && data.uploadedBy.size() <= 180
+        && isOptionalString(data, 'approvedBy', 180)
+        && isOptionalString(data, 'publishedBy', 180)
+        && isOptionalString(data, 'publishedAt', 40)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidAnnouncement(data) {
+      return data.id is string && isValidId(data.id)
+        && data.title is string && data.title.size() >= 2 && data.title.size() <= 140
+        && data.message is string && data.message.size() >= 2 && data.message.size() <= 500
+        && data.type in ['info', 'alert', 'exam', 'result', 'deadline', 'app_update']
+        && isOptionalString(data, 'ctaLabel', 60)
+        && isOptionalString(data, 'ctaUrl', 400)
+        && data.priority in ['normal', 'high']
+        && data.active is bool
+        && isOptionalBool(data, 'showOnHome')
+        && isOptionalBool(data, 'showInApp')
+        && isOptionalString(data, 'expiresAt', 40)
+        && data.createdBy is string && data.createdBy.size() <= 180
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidNotificationCampaign(data) {
+      return data.id is string && isValidId(data.id)
+        && data.title is string && data.title.size() >= 2 && data.title.size() <= 140
+        && data.body is string && data.body.size() >= 2 && data.body.size() <= 500
+        && data.category is string && data.category.size() <= 60
+        && isOptionalString(data, 'deepLink', 200)
+        && isOptionalString(data, 'targetTopic', 80)
+        && data.status in ['staged', 'sent', 'failed']
+        && isOptionalBool(data, 'fcmConfigured')
+        && data.createdBy is string && data.createdBy.size() <= 180
+        && data.createdAt is timestamp;
+    }
+
+    // ===============================================================
+    // Collection Rules
+    // ===============================================================
+
+    match /users/{userId} {
+      allow get: if isValidId(userId) && (isOwner(userId) || isOperationalAdmin());
+      allow list: if isOperationalAdmin();
+
+      allow create: if isValidId(userId)
+        && isOwner(userId)
+        && isSignedIn()
+        && isValidUserProfile(incoming())
+        && incoming().uid == userId
+        && request.auth.token.email is string
+        && incoming().email.lower() == request.auth.token.email.lower()
+        && (incoming().role == 'candidate' || (isBootstrappedAdmin() && incoming().role == 'super_admin'))
+        && (!('emailVerified' in incoming()) || incoming().emailVerified == (request.auth.token.email_verified == true))
+        && (!('accountStatus' in incoming()) || incoming().accountStatus == 'active')
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+
+      allow update: if isValidId(userId)
+        && isSignedIn()
+        && isValidUserProfile(incoming())
+        && incoming().uid == existing().uid
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          // Tier 1: Owner updates only voluntary profile & activity fields (no role/status/email tampering; emailVerified bound strictly to auth token)
+          (
+            isOwner(userId)
+            && incoming().email == existing().email
+            && incoming().role == existing().role
+            && (!('emailVerified' in incoming()) || incoming().emailVerified == (request.auth.token.email_verified == true))
+            && (!('accountStatus' in existing()) || incoming().accountStatus == existing().accountStatus)
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'displayName', 'photoURL', 'dob', 'nationality', 'state', 'category',
+              'highestQualification', 'stream', 'marksPercent', 'experienceYears',
+              'skills', 'preferredLocations', 'preferredCategories',
+              'notifyEmail', 'notifyInApp', 'lastLoginAt', 'lastActivityAt',
+              'emailVerified', 'profileCompletion', 'savedJobCount', 'applicationCount',
+              'updatedAt'
+            ])
+          )
+          // Tier 2: Operational admin (admin/super_admin) may suspend/reactivate accounts (never Super Admins)
+          || (
+            isOperationalAdmin()
+            && !isAllowlistedSuperAdminEmail(existing().email)
+            && incoming().role == existing().role
+            && incoming().email == existing().email
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'accountStatus', 'suspensionReason', 'suspendedAt', 'suspendedBy', 'updatedAt'
+            ])
+          )
+          // Tier 3: Only the two exact Super Admins may change roles (and never grant super_admin to anyone else)
+          || (
+            isSuperAdmin()
+            && (incoming().role != 'super_admin' || isAllowlistedSuperAdminEmail(existing().email))
+            && (!isAllowlistedSuperAdminEmail(existing().email) || incoming().role == 'super_admin')
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'role', 'accountStatus', 'suspensionReason', 'suspendedAt', 'suspendedBy', 'updatedAt'
+            ])
+          )
+        );
+
+      allow delete: if isValidId(userId) && (
+        isOwner(userId) || (isSuperAdmin() && !isAllowlistedSuperAdminEmail(existing().email))
+      );
+
+      match /savedJobs/{recId} {
+        allow get: if isValidId(userId) && isValidId(recId) && (isOwner(userId) || isOperationalAdmin());
+        allow list: if isOwner(userId) || isOperationalAdmin();
+        allow create: if isValidId(userId) && isValidId(recId)
+          && isOwner(userId) && isVerified()
+          && isValidSavedJob(incoming(), userId)
+          && incoming().recId == recId
+          && incoming().createdAt == request.time;
+        allow update: if isValidId(userId) && isValidId(recId)
+          && isOwner(userId) && isVerified()
+          && isValidSavedJob(incoming(), userId)
+          && incoming().userId == existing().userId
+          && incoming().recId == existing().recId
+          && incoming().createdAt == existing().createdAt
+          && incoming().diff(existing()).affectedKeys().hasOnly(['collectionName', 'notes', 'deadline']);
+        allow delete: if isValidId(userId) && isValidId(recId) && (isOwner(userId) || isSuperAdmin());
+      }
+
+      match /applications/{appId} {
+        allow get: if isValidId(userId) && isValidId(appId) && (isOwner(userId) || isOperationalAdmin());
+        allow list: if isOwner(userId) || isOperationalAdmin();
+        allow create: if isValidId(userId) && isValidId(appId)
+          && isOwner(userId) && isVerified()
+          && isValidApplication(incoming(), userId)
+          && incoming().id == appId
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time;
+        allow update: if isValidId(userId) && isValidId(appId)
+          && isOwner(userId) && isVerified()
+          && isValidApplication(incoming(), userId)
+          && incoming().id == existing().id
+          && incoming().userId == existing().userId
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'deadline', 'reminderDate', 'notes', 'updatedAt']);
+        allow delete: if isValidId(userId) && isValidId(appId) && isOwner(userId);
+      }
+
+      match /notifications/{notifId} {
+        allow get: if isValidId(userId) && isValidId(notifId) && (isOwner(userId) || isOperationalAdmin());
+        allow list: if isOwner(userId) || isOperationalAdmin();
+        allow create: if isValidId(userId) && isValidId(notifId)
+          && isVerified() && (isOwner(userId) || isOperationalAdmin())
+          && isValidNotification(incoming(), userId)
+          && incoming().id == notifId
+          && incoming().createdAt == request.time;
+        allow update: if isValidId(userId) && isValidId(notifId)
+          && isOwner(userId) && isVerified()
+          && isValidNotification(incoming(), userId)
+          && incoming().id == existing().id
+          && incoming().userId == existing().userId
+          && incoming().createdAt == existing().createdAt
+          && incoming().diff(existing()).affectedKeys().hasOnly(['isRead']);
+        allow delete: if isValidId(userId) && isValidId(notifId) && isOwner(userId);
+      }
+
+      match /prepAttempts/{attemptId} {
+        allow get: if isValidId(userId) && isValidId(attemptId) && (isOwner(userId) || isOperationalAdmin());
+        allow list: if isOwner(userId) || isOperationalAdmin();
+        allow create: if isValidId(userId) && isValidId(attemptId)
+          && isOwner(userId) && isVerified()
+          && isValidPrepAttempt(incoming(), userId)
+          && incoming().id == attemptId
+          && incoming().createdAt == request.time;
+        allow update: if false;
+        allow delete: if isValidId(userId) && isValidId(attemptId) && isOwner(userId);
+      }
+
+      match /devices/{deviceId} {
+        allow get: if isValidId(userId) && isValidId(deviceId) && (isOwner(userId) || isOperationalAdmin());
+        allow list: if isOwner(userId) || isOperationalAdmin();
+        allow create: if isValidId(userId) && isValidId(deviceId)
+          && isOwner(userId) && isVerified()
+          && isValidDeviceRegistration(incoming(), userId, deviceId)
+          && incoming().updatedAt == request.time;
+        allow update: if isValidId(userId) && isValidId(deviceId)
+          && isOwner(userId) && isVerified()
+          && isValidDeviceRegistration(incoming(), userId, deviceId)
+          && incoming().userId == existing().userId
+          && incoming().deviceId == existing().deviceId
+          && incoming().updatedAt == request.time;
+        allow delete: if isValidId(userId) && isValidId(deviceId) && isOwner(userId);
+      }
+    }
+
+    match /admins/{userId} {
+      allow get: if isValidId(userId) && (isOwner(userId) || isAdmin());
+      allow list: if isOperationalAdmin();
+      allow create: if isValidId(userId) && isSuperAdmin()
+        && isValidAdminRecord(incoming())
+        && incoming().uid == userId
+        && (incoming().role != 'super_admin' || isAllowlistedSuperAdminEmail(incoming().email))
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isValidId(userId) && isSuperAdmin()
+        && isValidAdminRecord(incoming())
+        && incoming().uid == existing().uid
+        && incoming().email == existing().email
+        && (incoming().role != 'super_admin' || isAllowlistedSuperAdminEmail(existing().email))
+        && (!isAllowlistedSuperAdminEmail(existing().email) || incoming().role == 'super_admin')
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly(['role', 'updatedAt']);
+      allow delete: if isValidId(userId) && isSuperAdmin()
+        && !isAllowlistedSuperAdminEmail(existing().email);
+    }
+
+    match /organisations/{orgId} {
+      allow get: if isValidId(orgId);
+      allow list: if true;
+      allow create: if isValidId(orgId) && isRecruitmentAdmin()
+        && isValidOrganisation(incoming())
+        && incoming().id == orgId
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isValidId(orgId) && isRecruitmentAdmin()
+        && isValidOrganisation(incoming())
+        && incoming().id == existing().id
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'name', 'shortName', 'category', 'jurisdiction', 'state',
+          'officialUrl', 'recruitmentUrl', 'description', 'monitoringStatus', 'updatedAt'
+        ]);
+      allow delete: if isValidId(orgId) && isSuperAdmin();
+    }
+
+    match /sources/{sourceId} {
+      allow get: if isValidId(sourceId);
+      allow list: if true;
+      allow create: if isValidId(sourceId) && isRecruitmentAdmin()
+        && isValidSource(incoming())
+        && incoming().id == sourceId
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isValidId(sourceId) && isRecruitmentAdmin()
+        && isValidSource(incoming())
+        && incoming().id == existing().id
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'orgName', 'department', 'officialUrl', 'recruitmentUrl', 'category',
+          'jurisdiction', 'state', 'method', 'frequency', 'healthStatus',
+          'failureCount', 'notes', 'updatedAt'
+        ]);
+      allow delete: if isValidId(sourceId) && isSuperAdmin();
+    }
+
+    match /recruitments/{recId} {
+      allow get: if isValidId(recId) && (isPublicRecruitmentStatus(existing().verificationStatus) || isRecruitmentAdmin());
+      allow list: if isPublicRecruitmentStatus(existing().verificationStatus) || isRecruitmentAdmin();
+      allow create: if isValidId(recId) && isRecruitmentAdmin()
+        && isValidRecruitment(incoming())
+        && incoming().id == recId
+        && incoming().createdBy == request.auth.uid
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isValidId(recId) && isRecruitmentAdmin()
+        && isValidRecruitment(incoming())
+        && incoming().id == existing().id
+        && incoming().createdBy == existing().createdBy
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'orgId', 'orgName', 'title', 'postName', 'advtNo', 'category', 'jurisdiction',
+          'state', 'vacancies', 'minQualification', 'qualificationDetail', 'streams',
+          'minMarksPercent', 'minAge', 'maxAge', 'ageCutoffDate', 'ageRelaxationNote',
+          'experienceYears', 'salaryLabel', 'payLevel', 'applicationFee', 'startDate',
+          'deadline', 'originalDeadline', 'effectiveDeadline', 'deadlineExtended',
+          'publicationDate', 'lastVerifiedAt', 'sourceStatus', 'amendmentNote',
+          'amendmentHistory', 'archivedAt', 'examDate', 'selectionProcess', 'officialPdfUrl',
+          'officialPageUrl', 'officialApplyUrl', 'verificationStatus', 'sourceNote',
+          'sourceName', 'sourceUrl', 'summary', 'department', 'sector', 'subCategory',
+          'vacanciesText', 'locationText', 'workMode', 'checksum', 'isVerified',
+          'upstreamOrigin', 'upstreamUpdatedAt', 'extractedByAI', 'updatedAt'
+        ]);
+      allow delete: if isValidId(recId) && isSuperAdmin();
+    }
+
+    match /examEvents/{eventId} {
+      allow get: if isValidId(eventId) && (existing().verificationStatus in ['verified', 'published'] || isRecruitmentAdmin());
+      allow list: if existing().verificationStatus in ['verified', 'published'] || isRecruitmentAdmin();
+      allow create: if isValidId(eventId) && isRecruitmentAdmin()
+        && isValidExamEvent(incoming())
+        && incoming().id == eventId
+        && incoming().createdBy == request.auth.uid
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isValidId(eventId) && isRecruitmentAdmin()
+        && isValidExamEvent(incoming())
+        && incoming().id == existing().id
+        && incoming().createdBy == existing().createdBy
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'orgName', 'title', 'type', 'category', 'state', 'eventDate',
+          'officialUrl', 'instructions', 'verificationStatus', 'updatedAt'
+        ]);
+      allow delete: if isValidId(eventId) && isSuperAdmin();
+    }
+
+    match /auditLogs/{logId} {
+      allow get: if isValidId(logId) && isRecruitmentAdmin();
+      allow list: if isRecruitmentAdmin();
+      allow create: if isValidId(logId) && isAdmin()
+        && isValidAuditLog(incoming())
+        && incoming().id == logId
+        && incoming().createdAt == request.time;
+      allow update: if false;
+      allow delete: if false;
+    }
+
+    match /securityEvents/{eventId} {
+      allow get: if isValidId(eventId) && isOperationalAdmin();
+      allow list: if isOperationalAdmin();
+      allow create: if isValidId(eventId)
+        && isVerified()
+        && isValidSecurityEvent(incoming())
+        && incoming().id == eventId
+        && incoming().createdAt == request.time
+        && (
+          (
+            incoming().userId == request.auth.uid
+            && incoming().eventType in [
+              'login_success', 'logout', 'session_created', 'session_expired', 'email_verified'
+            ]
+          )
+          || isOperationalAdmin()
+        );
+      allow update: if false;
+      allow delete: if false;
+    }
+
+    match /reportedIssues/{issueId} {
+      allow get: if isValidId(issueId) && (
+        (isSignedIn() && existing().reporterUid == request.auth.uid) || isAdmin()
+      );
+      allow list: if (isSignedIn() && existing().reporterUid == request.auth.uid) || isAdmin();
+      allow create: if isValidId(issueId)
+        && isVerified()
+        && isValidReportedIssue(incoming())
+        && incoming().id == issueId
+        && incoming().reporterUid == request.auth.uid
+        && incoming().reporterEmail.lower() == request.auth.token.email.lower()
+        && incoming().status == 'open'
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isValidId(issueId)
+        && isAdmin()
+        && isValidReportedIssue(incoming())
+        && incoming().id == existing().id
+        && incoming().reporterUid == existing().reporterUid
+        && incoming().reporterEmail == existing().reporterEmail
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'adminNotes', 'resolvedBy', 'updatedAt']);
+      allow delete: if isValidId(issueId) && isSuperAdmin();
+    }
+
+    match /appReleases/{releaseId} {
+      allow get: if isValidId(releaseId) && (existing().status == 'published' || isOperationalAdmin());
+      allow list: if existing().status == 'published' || isOperationalAdmin();
+      allow create: if isValidId(releaseId) && isSuperAdmin()
+        && isValidAppRelease(incoming())
+        && incoming().id == releaseId
+        && incoming().status == 'pending_approval'
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isValidId(releaseId) && isSuperAdmin()
+        && isValidAppRelease(incoming())
+        && incoming().id == existing().id
+        && incoming().sha256 == existing().sha256
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time;
+      allow delete: if false;
+    }
+
+    match /announcements/{announcementId} {
+      allow get: if isValidId(announcementId) && (existing().active == true || isOperationalAdmin());
+      allow list: if existing().active == true || isOperationalAdmin();
+      allow create: if isValidId(announcementId) && isOperationalAdmin()
+        && isValidAnnouncement(incoming())
+        && incoming().id == announcementId
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isValidId(announcementId) && isOperationalAdmin()
+        && isValidAnnouncement(incoming())
+        && incoming().id == existing().id
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time;
+      allow delete: if isValidId(announcementId) && isOperationalAdmin();
+    }
+
+    match /notificationCampaigns/{campaignId} {
+      allow get: if isValidId(campaignId) && isOperationalAdmin();
+      allow list: if isOperationalAdmin();
+      allow create: if isValidId(campaignId) && isOperationalAdmin()
+        && isValidNotificationCampaign(incoming())
+        && incoming().id == campaignId
+        && incoming().createdAt == request.time;
+      allow update: if false;
+      allow delete: if false;
+    }
+  }
+}
