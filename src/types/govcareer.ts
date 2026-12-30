@@ -426,14 +426,26 @@ export interface AndroidAppRelease {
   fileName: string;
   signingVerified: boolean;
   signingCertSha256?: string;
-  status: 'pending_approval' | 'approved' | 'published' | 'rejected' | 'rolled_back' | 'archived';
+  minSdkVersion?: number;
+  status:
+    | 'draft'
+    | 'pending_approval'
+    | 'approved'
+    | 'published'
+    | 'rejected'
+    | 'withdrawn'
+    | 'rolled_back'
+    | 'archived';
   downloadCount: number;
   storageBackend?: 's3' | 'gcs' | 'disk';
   storageKey?: string;
   binaryPresent?: boolean;
+  hasDuplicateVersionCode?: boolean;
   uploadedBy: string;
   approvedBy?: string;
   rejectedBy?: string;
+  withdrawnBy?: string;
+  withdrawnAt?: string;
   publishedBy?: string;
   publishedAt?: string;
   createdAt?: Timestamp | Date | string;
@@ -469,14 +481,20 @@ export interface SyncManifest {
   sourcesCount: number;
   announcementsCount: number;
   latestAndroidRelease: {
+    id?: string;
+    packageName?: string;
     versionName: string;
     versionCode: number;
     minSupportedVersionCode: number;
+    minSdkVersion?: number;
     isMandatory: boolean;
     downloadUrl: string;
     sha256: string;
     fileSizeBytes: number;
     supportedAndroid: string;
+    signingVerified?: boolean;
+    signingCertSha256?: string;
+    binaryPresent?: boolean;
     releaseNotes: string;
     publishedAt: string | null;
   } | null;

@@ -116,10 +116,10 @@ function ensureDiskDir(): string {
 }
 
 function resolveDiskPath(storageKey: string): string | null {
-  const safeBase = sanitizeFileName(storageKey);
-  if (!safeBase) return null;
+  const safeKey = sanitizeObjectKey(storageKey);
+  if (!safeKey) return null;
   const dir = getDiskDir();
-  const resolved = path.resolve(dir, safeBase);
+  const resolved = path.resolve(dir, safeKey);
   if (!resolved.startsWith(dir + path.sep)) return null;
   return resolved;
 }
@@ -335,30 +335,48 @@ export async function getServiceAccountAccessToken(scope: string): Promise<strin
 // =========================================================================
 // Unified Put / Head / Read / Sha256 / Delete Operations
 // =========================================================================
-export function buildStorageKey(fileName: string, backend: ApkStorageBackend): string | null {
+export function buildStorageKey(fileName: string, backend: ApkStorageBackend, releaseId?: string): string | null {
   const safeBase = sanitizeFileName(fileName);
   if (!safeBase) return null;
+  const safeReleaseId = releaseId ? releaseId.replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 128) : '';
+  const relativePath = safeReleaseId ? `releases/${safeReleaseId}/${safeBase}` : safeBase;
   if (backend === 's3') {
     const s3 = getS3Config();
-    return s3?.prefix ? `${s3.prefix}/${safeBase}` : safeBase;
+    return s3?.prefix ? `${s3.prefix}/${relativePath}` : relativePath;
   }
   if (backend === 'gcs') {
     const gcs = getGcsConfig();
-    return gcs?.prefix ? `${gcs.prefix}/${safeBase}` : safeBase;
+    return gcs?.prefix ? `${gcs.prefix}/${relativePath}` : relativePath;
   }
-  return safeBase;
+  return relativePath;
 }
 
-export async function storeApkBinary(fileName: string, buf: Buffer, sha256HexDigest: string): Promise<StoredApkMeta> {
+export async function storeApkBinary(
+  fileName: string,
+  buf: Buffer,
+  sha256HexDigest: string,
+  opts?: { releaseId?: string; allowOverwrite?: boolean }
+): Promise<StoredApkMeta> {
   const backend = getActiveStorageBackend();
-  const storageKey = buildStorageKey(fileName, backend);
+  const storageKey = buildStorageKey(fileName, backend, opts?.releaseId);
   if (!storageKey) {
     throw new Error('Invalid APK filename.');
   }
+  const allowOverwrite = Boolean(opts?.allowOverwrite);
 
   if (backend === 's3') {
     const cfg = getS3Config();
     if (!cfg) throw new Error('S3 APK storage is not configured.');
+    if (!allowOverwrite) {
+      const headReq = buildS3Request(cfg, 'HEAD', storageKey);
+      const headRes = await fetch(headReq.url, { method: 'HEAD', headers: headReq.headers }).catch(() => null);
+      if (headRes?.ok) {
+        const existingSize = Number(headRes.headers.get('content-length') || 0);
+        throw new Error(
+          `Immutable storage key already exists (${storageKey}, ${existingSize} bytes). Upload aborted to prevent overwriting an existing APK.`
+        );
+      }
+    }
     const req = buildS3Request(cfg, 'PUT', storageKey, {
       payloadHash: sha256HexDigest,
       contentType: APK_CONTENT_TYPE,
@@ -381,7 +399,8 @@ export async function storeApkBinary(fileName: string, buf: Buffer, sha256HexDig
     if (!cfg) throw new Error('GCS APK storage is not configured.');
     const token = await getServiceAccountAccessToken('https://www.googleapis.com/auth/devstorage.read_write');
     if (!token) throw new Error('Unable to authenticate with Google Cloud Storage.');
-    const uploadUrl = `https://storage.googleapis.com/upload/storage/v1/b/${encodeURIComponent(cfg.bucket)}/o?uploadType=media&name=${encodeURIComponent(storageKey)}`;
+    const genParam = allowOverwrite ? '' : '&ifGenerationMatch=0';
+    const uploadUrl = `https://storage.googleapis.com/upload/storage/v1/b/${encodeURIComponent(cfg.bucket)}/o?uploadType=media&name=${encodeURIComponent(storageKey)}${genParam}`;
     const res = await fetch(uploadUrl, {
       method: 'POST',
       headers: {
@@ -391,6 +410,11 @@ export async function storeApkBinary(fileName: string, buf: Buffer, sha256HexDig
       },
       body: new Uint8Array(buf),
     });
+    if (res.status === 412 && !allowOverwrite) {
+      throw new Error(
+        `Immutable GCS storage key already exists (${storageKey}). Upload aborted to prevent overwriting an existing APK.`
+      );
+    }
     if (!res.ok) {
       const txt = await res.text().catch(() => '');
       throw new Error(`GCS APK upload failed (${res.status}): ${txt.slice(0, 180)}`);
@@ -402,10 +426,27 @@ export async function storeApkBinary(fileName: string, buf: Buffer, sha256HexDig
   const dir = ensureDiskDir();
   const targetPath = resolveDiskPath(storageKey);
   if (!targetPath) throw new Error('Invalid target APK disk path.');
+  const parentDir = path.dirname(targetPath);
+  if (!parentDir.startsWith(dir) && parentDir !== dir) {
+    throw new Error('Invalid parent APK directory path.');
+  }
+  if (!fs.existsSync(parentDir)) {
+    fs.mkdirSync(parentDir, { recursive: true });
+  }
+  if (!allowOverwrite && fs.existsSync(targetPath)) {
+    throw new Error(
+      `Immutable disk storage key already exists (${storageKey}). Upload aborted to prevent overwriting an existing APK.`
+    );
+  }
   const tempPath = `${targetPath}.tmp-${process.pid}-${Date.now()}`;
   if (!tempPath.startsWith(dir + path.sep)) throw new Error('Invalid temporary APK path.');
   try {
     fs.writeFileSync(tempPath, buf);
+    if (!allowOverwrite && fs.existsSync(targetPath)) {
+      throw new Error(
+        `Immutable disk storage key already exists (${storageKey}). Upload aborted to prevent overwriting an existing APK.`
+      );
+    }
     fs.renameSync(tempPath, targetPath);
   } catch (err) {
     fs.unlink(tempPath, () => undefined);
@@ -472,12 +513,14 @@ export async function headApkBinary(
         // continue to fallback backends
       }
     } else {
-      const diskPath = resolveDiskPath(safeBase);
+      const candidateKey =
+        preferredBackend === 'disk' && preferredKey ? sanitizeObjectKey(preferredKey) : safeBase;
+      const diskPath = candidateKey ? resolveDiskPath(candidateKey) : null;
       if (!diskPath) continue;
       try {
         const stat = fs.statSync(diskPath);
         if (stat.isFile() && stat.size > 0) {
-          return { exists: true, backend: 'disk', storageKey: safeBase, sizeBytes: stat.size };
+          return { exists: true, backend: 'disk', storageKey: candidateKey!, sizeBytes: stat.size };
         }
       } catch {
         // not present on disk
@@ -486,6 +529,73 @@ export async function headApkBinary(
   }
 
   return { exists: false, sizeBytes: 0 };
+}
+
+export async function listStoredApkKeys(): Promise<
+  Array<{ backend: ApkStorageBackend; storageKey: string; sizeBytes: number }>
+> {
+  const results: Array<{ backend: ApkStorageBackend; storageKey: string; sizeBytes: number }> = [];
+
+  // List local disk (and mounted persistent disk) recursively
+  const diskDir = getDiskDir();
+  const walkDisk = (current: string) => {
+    let entries: fs.Dirent[];
+    try {
+      entries = fs.readdirSync(current, { withFileTypes: true });
+    } catch {
+      return;
+    }
+    for (const entry of entries) {
+      const full = path.join(current, entry.name);
+      if (entry.isDirectory()) {
+        walkDisk(full);
+      } else if (entry.isFile() && entry.name.toLowerCase().endsWith('.apk')) {
+        try {
+          const stat = fs.statSync(full);
+          const rel = path.relative(diskDir, full).split(path.sep).join('/');
+          results.push({ backend: 'disk', storageKey: rel, sizeBytes: stat.size });
+        } catch {
+          // ignore unreadable entry
+        }
+      }
+    }
+  };
+  walkDisk(diskDir);
+
+  // List GCS objects if configured
+  const gcs = getGcsConfig();
+  if (gcs) {
+    try {
+      const token = await getServiceAccountAccessToken('https://www.googleapis.com/auth/devstorage.read_only');
+      if (token) {
+        let pageToken = '';
+        for (let i = 0; i < 10; i++) {
+          const qs = new URLSearchParams({ prefix: gcs.prefix ? `${gcs.prefix}/` : '', maxResults: '200' });
+          if (pageToken) qs.set('pageToken', pageToken);
+          const res = await fetch(
+            `https://storage.googleapis.com/storage/v1/b/${encodeURIComponent(gcs.bucket)}/o?${qs.toString()}`,
+            { headers: { Authorization: `Bearer ${token}` } }
+          );
+          if (!res.ok) break;
+          const json = (await res.json()) as {
+            items?: Array<{ name?: string; size?: string }>;
+            nextPageToken?: string;
+          };
+          for (const item of json.items || []) {
+            if (item.name && item.name.toLowerCase().endsWith('.apk')) {
+              results.push({ backend: 'gcs', storageKey: item.name, sizeBytes: Number(item.size || 0) });
+            }
+          }
+          if (!json.nextPageToken) break;
+          pageToken = json.nextPageToken;
+        }
+      }
+    } catch {
+      // ignore listing error and report available backends
+    }
+  }
+
+  return results;
 }
 
 export async function openApkReadStream(

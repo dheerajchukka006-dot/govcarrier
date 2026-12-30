@@ -31,12 +31,14 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalLifecycleOwner
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
 import in.govcareer.app.BuildConfig
 import in.govcareer.app.notifications.FcmTokenManager
 import in.govcareer.app.data.local.OfflineCacheStore
 import in.govcareer.app.data.model.ApplicationItem
 import in.govcareer.app.data.model.ExamEvent
-import in.govcareer.app.data.model.LatestReleaseMeta
 import in.govcareer.app.data.model.Recruitment
 import in.govcareer.app.data.model.SavedJob
 import in.govcareer.app.data.model.UserProfile
@@ -54,6 +56,7 @@ import in.govcareer.app.ui.screens.ProfileSettingsScreen
 import in.govcareer.app.ui.screens.SavedTrackerScreen
 import in.govcareer.app.ui.screens.SplashScreen
 import in.govcareer.app.ui.screens.UpdateGateScreen
+import in.govcareer.app.update.UpdateEvaluation
 import in.govcareer.app.update.UpdateManager
 import kotlinx.coroutines.launch
 
@@ -98,10 +101,22 @@ fun GovCareerNavHost(
     var savedJobs by remember { mutableStateOf<List<SavedJob>>(emptyList()) }
     var applications by remember { mutableStateOf<List<ApplicationItem>>(emptyList()) }
 
-    var pendingUpdate by remember { mutableStateOf<LatestReleaseMeta?>(null) }
+    var pendingUpdate by remember { mutableStateOf<UpdateEvaluation?>(null) }
     var updateProgress by remember { mutableStateOf<Float?>(null) }
     var updateError by remember { mutableStateOf<String?>(null) }
     var dismissedOptionalUpdate by remember { mutableStateOf(false) }
+
+    suspend fun checkForAppUpdate(forceResetDismissed: Boolean = false) {
+        val eval = updateManager.fetchLatestReleaseEvaluation(BuildConfig.VERSION_CODE)
+        if (eval != null && eval.hasUpdate) {
+            if (forceResetDismissed || (pendingUpdate?.release?.versionCode != eval.release.versionCode)) {
+                dismissedOptionalUpdate = false
+            }
+            pendingUpdate = eval
+        } else if (eval != null && !eval.hasUpdate) {
+            pendingUpdate = null
+        }
+    }
 
     suspend fun refreshPublicFeed() {
         val feed = oppRepo.fetchOpportunities()
@@ -110,12 +125,7 @@ fun GovCareerNavHost(
         lastSyncedAt = feed.lastSyncedAt
         exams = oppRepo.fetchExams()
         announcements = oppRepo.fetchAnnouncements()
-        val manifest = oppRepo.fetchManifest()
-        manifest?.latestAndroidRelease?.let { latest ->
-            if (updateManager.isUpdateAvailable(latest, BuildConfig.VERSION_CODE)) {
-                pendingUpdate = latest
-            }
-        }
+        checkForAppUpdate()
     }
 
     suspend fun refreshUserCloudState(uid: String?) {
@@ -149,6 +159,17 @@ fun GovCareerNavHost(
         onDispose { authRepo.removeAuthStateListener(listener) }
     }
 
+    val lifecycleOwner = LocalLifecycleOwner.current
+    DisposableEffect(lifecycleOwner) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) {
+                scope.launch { checkForAppUpdate() }
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
+
     LaunchedEffect(Unit) {
         refreshPublicFeed()
         refreshUserCloudState(currentUid)
@@ -174,11 +195,7 @@ fun GovCareerNavHost(
                 route = AppRoute.EXAMS
             }
             link.startsWith("govcareer://update") -> {
-                val manifest = oppRepo.fetchManifest()
-                manifest?.latestAndroidRelease?.let { latest ->
-                    dismissedOptionalUpdate = false
-                    pendingUpdate = latest
-                }
+                checkForAppUpdate(forceResetDismissed = true)
             }
             link.startsWith("govcareer://explore") -> {
                 route = AppRoute.EXPLORE
@@ -189,23 +206,31 @@ fun GovCareerNavHost(
         }
     }
 
-    val activeUpdate = pendingUpdate
-    if (activeUpdate != null && (updateManager.isUpdateRequired(activeUpdate, BuildConfig.VERSION_CODE) || !dismissedOptionalUpdate)) {
+    val activeEval = pendingUpdate
+    if (activeEval != null && activeEval.hasUpdate && (activeEval.mandatory && activeEval.compatible || !dismissedOptionalUpdate)) {
         UpdateGateScreen(
-            release = activeUpdate,
-            mandatory = updateManager.isUpdateRequired(activeUpdate, BuildConfig.VERSION_CODE),
+            release = activeEval.release,
+            mandatory = activeEval.mandatory,
+            compatible = activeEval.compatible,
+            incompatibilityReason = activeEval.incompatibilityReason,
             progress = updateProgress,
             errorMsg = updateError,
             onDownloadUpdate = {
                 updateError = null
                 updateProgress = 0.01f
                 scope.launch {
-                    val res = updateManager.downloadAndVerifyApk(activeUpdate) { p ->
+                    val res = updateManager.downloadAndVerifyApk(activeEval.release) { p ->
                         updateProgress = p
                     }
                     updateProgress = null
-                    res.onSuccess { file -> updateManager.launchInstaller(file) }
-                        .onFailure { updateError = it.message ?: "Update download failed." }
+                    res.onSuccess { file ->
+                        val launched = updateManager.launchInstaller(file)
+                        if (!launched) {
+                            updateError = "Enable 'Install unknown apps' for GovCareer in Settings, then tap Update Now again."
+                        }
+                    }.onFailure {
+                        updateError = it.message ?: "Update download failed."
+                    }
                 }
             },
             onDismissOptional = { dismissedOptionalUpdate = true }
@@ -387,11 +412,10 @@ fun GovCareerNavHost(
                         },
                         onCheckUpdate = {
                             scope.launch {
-                                val manifest = oppRepo.fetchManifest()
-                                val latest = manifest?.latestAndroidRelease
-                                if (latest != null && updateManager.isUpdateAvailable(latest, BuildConfig.VERSION_CODE)) {
+                                val eval = updateManager.fetchLatestReleaseEvaluation(BuildConfig.VERSION_CODE)
+                                if (eval != null && eval.hasUpdate) {
                                     dismissedOptionalUpdate = false
-                                    pendingUpdate = latest
+                                    pendingUpdate = eval
                                 } else {
                                     snackbarHostState.showSnackbar("You are on the latest published build.")
                                 }

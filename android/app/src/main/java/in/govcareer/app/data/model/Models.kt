@@ -103,16 +103,30 @@ data class AnnouncementsResponse(
 
 @Serializable
 data class LatestReleaseMeta(
+    val id: String = "",
+    val packageName: String = "in.govcareer.app",
     val versionName: String = "",
     val versionCode: Int = 1,
     val minSupportedVersionCode: Int = 1,
+    val minSdkVersion: Int = 26,
     val isMandatory: Boolean = false,
     val downloadUrl: String = "/api/app/download/latest",
     val sha256: String = "",
     val fileSizeBytes: Long = 0L,
     val supportedAndroid: String = "Android 8.0+ (API 26+)",
+    val signingVerified: Boolean = false,
+    val signingCertSha256: String = "",
+    val binaryPresent: Boolean = true,
     val releaseNotes: String = "",
     val publishedAt: String? = null
+)
+
+@Serializable
+data class AppVersionResponse(
+    val available: Boolean = false,
+    val websiteVersion: String = "",
+    val release: LatestReleaseMeta? = null,
+    val message: String? = null
 )
 
 @Serializable

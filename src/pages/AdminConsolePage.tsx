@@ -1113,7 +1113,7 @@ export const AdminConsolePage: React.FC<AdminConsolePageProps> = ({
     {
       label: 'Platform & Mobile',
       items: [
-        { id: 'releases', label: 'Android APK Releases', icon: Smartphone, visible: isSuperAdmin || adminPermissions.manageRecruitments },
+        { id: 'releases', label: 'Android APK Releases', icon: Smartphone, visible: isSuperAdmin },
         { id: 'announcements', label: 'Announcements & Banners', icon: Megaphone, visible: adminPermissions.manageRecruitments },
         { id: 'notifications', label: 'Push Campaigns (FCM)', icon: BellRing, visible: isSuperAdmin || adminPermissions.manageRecruitments },
       ],

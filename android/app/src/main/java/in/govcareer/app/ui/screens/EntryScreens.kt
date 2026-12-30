@@ -1,5 +1,6 @@
 package in.govcareer.app.ui.screens
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
@@ -311,15 +312,28 @@ fun AuthScreen(
     }
 }
 
+private fun formatApkSize(bytes: Long): String {
+    if (bytes <= 0L) return "Unknown size"
+    val mb = bytes.toDouble() / (1024.0 * 1024.0)
+    return if (mb >= 1.0) String.format("%.2f MB", mb) else String.format("%.1f KB", bytes.toDouble() / 1024.0)
+}
+
 @Composable
 fun UpdateGateScreen(
     release: LatestReleaseMeta,
     mandatory: Boolean,
+    compatible: Boolean = true,
+    incompatibilityReason: String? = null,
     progress: Float?,
     errorMsg: String?,
     onDownloadUpdate: () -> Unit,
     onDismissOptional: () -> Unit
 ) {
+    // Non-dismissible when a compatible mandatory update is required
+    BackHandler(enabled = mandatory && compatible) {
+        // Intentionally swallow back navigation for mandatory updates
+    }
+
     Surface(modifier = Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
         Column(
             modifier = Modifier.fillMaxSize().padding(28.dp),
@@ -337,20 +351,52 @@ fun UpdateGateScreen(
             }
             Spacer(modifier = Modifier.height(20.dp))
             Text(
-                if (mandatory) "Required Update Available" else "New Version Available",
+                when {
+                    !compatible -> "Update Incompatible"
+                    mandatory -> "Required Update Available"
+                    else -> "New Version Available"
+                },
                 style = MaterialTheme.typography.headlineMedium,
                 textAlign = TextAlign.Center
             )
             Spacer(modifier = Modifier.height(6.dp))
-            Text("GovCareer v${release.versionName}", color = BrandViolet, fontWeight = FontWeight.SemiBold)
+            Text(
+                "GovCareer v${release.versionName} (Build ${release.versionCode})",
+                color = BrandViolet,
+                fontWeight = FontWeight.SemiBold
+            )
+            Spacer(modifier = Modifier.height(6.dp))
+            Text(
+                "${formatApkSize(release.fileSizeBytes)} · ${release.supportedAndroid}",
+                style = MaterialTheme.typography.bodySmall,
+                color = TextMuted
+            )
+            if (mandatory && compatible) {
+                Spacer(modifier = Modifier.height(10.dp))
+                Text(
+                    "This update is required because your installed version is older than the minimum supported build (${release.minSupportedVersionCode}). Your account, saved jobs, and application tracker stay intact.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = StatusError,
+                    textAlign = TextAlign.Center
+                )
+            }
             Spacer(modifier = Modifier.height(14.dp))
             Text(release.releaseNotes, style = MaterialTheme.typography.bodyMedium, color = TextMuted, textAlign = TextAlign.Center)
             if (release.sha256.isNotBlank()) {
                 Spacer(modifier = Modifier.height(10.dp))
                 Text(
-                    "Verified SHA-256: ${release.sha256.take(18)}…",
+                    "SHA-256: ${release.sha256.take(18)}…",
                     style = MaterialTheme.typography.bodySmall,
                     color = TextMuted
+                )
+            }
+            if (!compatible && !incompatibilityReason.isNullOrBlank()) {
+                Spacer(modifier = Modifier.height(12.dp))
+                Text(
+                    incompatibilityReason,
+                    color = StatusError,
+                    style = MaterialTheme.typography.bodySmall,
+                    textAlign = TextAlign.Center
                 )
             }
             progress?.let {
@@ -369,18 +415,22 @@ fun UpdateGateScreen(
                 Text(it, color = StatusError, style = MaterialTheme.typography.bodySmall, textAlign = TextAlign.Center)
             }
             Spacer(modifier = Modifier.height(24.dp))
-            Button(
-                onClick = onDownloadUpdate,
-                enabled = progress == null,
-                modifier = Modifier.fillMaxWidth().height(50.dp),
-                shape = RoundedCornerShape(14.dp),
-                colors = ButtonDefaults.buttonColors(containerColor = BrandViolet)
-            ) {
-                Text("Download & Verify Update")
+            if (compatible) {
+                Button(
+                    onClick = onDownloadUpdate,
+                    enabled = progress == null,
+                    modifier = Modifier.fillMaxWidth().height(50.dp),
+                    shape = RoundedCornerShape(14.dp),
+                    colors = ButtonDefaults.buttonColors(containerColor = BrandViolet)
+                ) {
+                    Text(if (progress != null) "Downloading & Verifying…" else "Update Now")
+                }
             }
-            if (!mandatory) {
+            if (!mandatory || !compatible) {
                 Spacer(modifier = Modifier.height(8.dp))
-                TextButton(onClick = onDismissOptional) { Text("Later", color = TextMuted) }
+                TextButton(onClick = onDismissOptional) {
+                    Text(if (!compatible) "Close" else "Later", color = TextMuted)
+                }
             }
         }
     }

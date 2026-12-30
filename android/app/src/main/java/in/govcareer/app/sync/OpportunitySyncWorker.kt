@@ -10,6 +10,7 @@ import androidx.work.WorkManager
 import androidx.work.WorkerParameters
 import in.govcareer.app.data.local.OfflineCacheStore
 import in.govcareer.app.data.repository.OpportunityRepository
+import in.govcareer.app.update.UpdateManager
 import java.util.concurrent.TimeUnit
 
 class OpportunitySyncWorker(
@@ -22,6 +23,7 @@ class OpportunitySyncWorker(
         val feed = repo.fetchOpportunities()
         repo.fetchExams()
         repo.fetchAnnouncements()
+        runCatching { UpdateManager(applicationContext).checkForUpdateAndNotify() }
         return if (!feed.isOfflineCache) Result.success() else Result.retry()
     }
 

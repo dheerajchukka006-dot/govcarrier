@@ -15,11 +15,11 @@ import {
 import { isSafePublicUrl } from './upstreamSync.ts';
 import { dispatchFcmTopicMessage, getFcmStatus } from './fcmService.ts';
 import {
-  deleteApkBinary,
   getApkStorageStatus,
   getServiceAccountAccessToken,
   hasServiceAccountCreds,
   headApkBinary,
+  listStoredApkKeys,
   openApkReadStream,
   storeApkBinary,
   verifyStoredApkSha256,
@@ -249,12 +249,28 @@ async function runEqualityQueryChecked(
   return { ok: true, status: res.status, items };
 }
 
+type FirestoreAuthMode =
+  | 'service_account'
+  | 'verified_user_token'
+  | 'verified_user_token_fallback';
+
+interface FirestoreDiagnostics {
+  projectId: string;
+  databaseId: string;
+  authMode: string;
+  hasServiceAccountCreds: boolean;
+  serviceAccountError?: string;
+  userTokenError?: string;
+}
+
 class FirestoreRestError extends Error {
   status: number;
-  constructor(status: number, message: string) {
+  diagnostics?: FirestoreDiagnostics;
+  constructor(status: number, message: string, diagnostics?: FirestoreDiagnostics) {
     super(message);
     this.name = 'FirestoreRestError';
     this.status = status;
+    this.diagnostics = diagnostics;
   }
 }
 
@@ -274,6 +290,58 @@ async function resolvePrivilegedFirestoreToken(verifiedCallerToken: string): Pro
     }
   }
   return { token: verifiedCallerToken, mode: 'verified_user_token' };
+}
+
+/**
+ * Executes a Super Admin-only Firestore REST call using a service-account OAuth token
+ * when available, and falls back ONCE to the caller's already-verified Super Admin ID
+ * token if the service account receives HTTP 403 (e.g. missing roles/datastore.user IAM
+ * or wrong GCP project). Never weakens Super Admin checks or bypasses Firestore rules.
+ */
+async function runWithPrivilegedFirestoreAuth<T>(
+  projectId: string,
+  databaseId: string,
+  verifiedCallerToken: string,
+  operationLabel: string,
+  fn: (token: string, mode: FirestoreAuthMode) => Promise<T>
+): Promise<{ result: T; mode: FirestoreAuthMode; usedFallback: boolean }> {
+  const saConfigured = hasServiceAccountCreds();
+  const fsAuth = await resolvePrivilegedFirestoreToken(verifiedCallerToken);
+  try {
+    const result = await fn(fsAuth.token, fsAuth.mode);
+    return { result, mode: fsAuth.mode, usedFallback: false };
+  } catch (err) {
+    if (err instanceof FirestoreRestError && err.status === 403) {
+      if (fsAuth.mode === 'service_account') {
+        console.warn(
+          `[GovCareer] Firestore 403 with service_account on ${operationLabel} (project=${projectId}, db=${databaseId}); retrying once with verified Super Admin ID token.`
+        );
+        try {
+          const result = await fn(verifiedCallerToken, 'verified_user_token_fallback');
+          return { result, mode: 'verified_user_token_fallback', usedFallback: true };
+        } catch (fallbackErr) {
+          if (fallbackErr instanceof FirestoreRestError) {
+            throw new FirestoreRestError(fallbackErr.status, fallbackErr.message, {
+              projectId,
+              databaseId,
+              authMode: 'service_account+verified_user_token',
+              hasServiceAccountCreds: saConfigured,
+              serviceAccountError: err.message.slice(0, 220),
+              userTokenError: fallbackErr.message.slice(0, 220),
+            });
+          }
+          throw fallbackErr;
+        }
+      }
+      throw new FirestoreRestError(err.status, err.message, {
+        projectId,
+        databaseId,
+        authMode: fsAuth.mode,
+        hasServiceAccountCreds: saConfigured,
+      });
+    }
+    throw err;
+  }
 }
 
 async function getFirestoreDocStrict(
@@ -405,6 +473,16 @@ const releaseCache = new Map<string, AndroidAppRelease>();
 let cachedAnnouncements: WebsiteAnnouncement[] = [];
 let lastCacheRefreshMs = 0;
 const CACHE_TTL_MS = 30_000;
+const pendingRecoveryArtifacts: Array<{
+  releaseId: string;
+  versionName: string;
+  versionCode: number;
+  sha256: string;
+  storageBackend: string;
+  storageKey: string;
+  error: string;
+  at: string;
+}> = [];
 
 function compareReleaseNewest(a: AndroidAppRelease, b: AndroidAppRelease): number {
   const codeDiff = (b.versionCode || 0) - (a.versionCode || 0);
@@ -499,7 +577,9 @@ const ReleaseUploadMetaSchema = z.object({
   versionName: z.string().min(1).max(40).regex(/^[0-9A-Za-z._-]+$/),
   versionCode: z.coerce.number().int().min(1).max(1000000000),
   minSupportedVersionCode: z.coerce.number().int().min(1).max(1000000000),
+  minSdkVersion: z.coerce.number().int().min(1).max(100).optional().default(26),
   isMandatory: z.enum(['true', 'false']).optional().default('false').transform((v) => v === 'true'),
+  initialStatus: z.enum(['draft', 'pending_approval']).optional().default('pending_approval'),
   supportedAndroid: z.string().min(1).max(40).optional().default('Android 8.0+ (API 26+)'),
   releaseNotes: z.string().min(3).max(2000).optional().default('Stability and synchronization improvements.'),
   signingCertSha256: z.string().max(96).optional().default(''),
@@ -569,14 +649,20 @@ export function registerPlatformRoutes(app: express.Express, opts: PlatformApiOp
       announcementsCount: cachedAnnouncements.length,
       latestAndroidRelease: latest
         ? {
+            id: latest.id,
+            packageName: latest.packageName,
             versionName: latest.versionName,
             versionCode: latest.versionCode,
             minSupportedVersionCode: latest.minSupportedVersionCode,
+            minSdkVersion: latest.minSdkVersion || 26,
             isMandatory: Boolean(latest.isMandatory),
             downloadUrl: `/api/app/download/latest`,
             sha256: latest.sha256,
             fileSizeBytes: latest.fileSizeBytes,
             supportedAndroid: latest.supportedAndroid || 'Android 8.0+ (API 26+)',
+            signingVerified: Boolean(latest.signingVerified),
+            signingCertSha256: latest.signingCertSha256 || '',
+            binaryPresent: (await headApkBinary(latest.fileName, latest.storageBackend, latest.storageKey)).exists,
             releaseNotes: latest.releaseNotes,
             publishedAt: latest.publishedAt || null,
           }
@@ -618,6 +704,7 @@ export function registerPlatformRoutes(app: express.Express, opts: PlatformApiOp
         versionName: latest.versionName,
         versionCode: latest.versionCode,
         minSupportedVersionCode: latest.minSupportedVersionCode,
+        minSdkVersion: latest.minSdkVersion || 26,
         isMandatory: latest.isMandatory,
         supportedAndroid: latest.supportedAndroid,
         releaseNotes: latest.releaseNotes,
@@ -630,7 +717,7 @@ export function registerPlatformRoutes(app: express.Express, opts: PlatformApiOp
         storageBackend: head.backend || latest.storageBackend || 'disk',
         binaryPresent,
         publishedAt: latest.publishedAt || null,
-        downloadUrl: '/api/app/download/latest',
+        downloadUrl: `/api/app/download/latest`,
       },
       ...(binaryPresent
         ? {}
@@ -645,16 +732,28 @@ export function registerPlatformRoutes(app: express.Express, opts: PlatformApiOp
   // Backward-compatible alias
   app.get('/api/app/latest', handleAppVersion);
 
-  const resolveDownloadableApk = async (): Promise<
+  const resolveDownloadableApk = async (
+    releaseId?: string
+  ): Promise<
     | { ok: true; latest: AndroidAppRelease; fileSize: number; downloadFilename: string; backend: string; storageKey: string }
     | { ok: false; status: number; error: string }
   > => {
     await refreshPublicCaches(projectId, databaseId);
-    const latest = getLatestPublishedRelease();
-    if (!latest) {
+    let target: AndroidAppRelease | null = null;
+    if (releaseId) {
+      const candidate = releaseCache.get(releaseId);
+      if (candidate && candidate.status === 'published') {
+        target = candidate;
+      } else {
+        return { ok: false, status: 404, error: 'Requested published release was not found.' };
+      }
+    } else {
+      target = getLatestPublishedRelease();
+    }
+    if (!target) {
       return { ok: false, status: 404, error: 'No approved Android APK release is published yet.' };
     }
-    const head = await headApkBinary(latest.fileName, latest.storageBackend, latest.storageKey);
+    const head = await headApkBinary(target.fileName, target.storageBackend, target.storageKey);
     if (!head.exists || !head.backend || !head.storageKey || head.sizeBytes <= 0) {
       return {
         ok: false,
@@ -662,10 +761,10 @@ export function registerPlatformRoutes(app: express.Express, opts: PlatformApiOp
         error: 'Release metadata exists, but the APK binary is missing from durable storage. Re-upload required.',
       };
     }
-    const cleanVer = latest.versionName.replace(/[^0-9A-Za-z._-]/g, '') || String(latest.versionCode);
+    const cleanVer = target.versionName.replace(/[^0-9A-Za-z._-]/g, '') || String(target.versionCode);
     return {
       ok: true,
-      latest,
+      latest: target,
       fileSize: head.sizeBytes,
       downloadFilename: `GovCareer-v${cleanVer}.apk`,
       backend: head.backend,
@@ -683,6 +782,9 @@ export function registerPlatformRoutes(app: express.Express, opts: PlatformApiOp
     res.setHeader('Accept-Ranges', 'bytes');
     res.setHeader('X-Content-Type-Options', 'nosniff');
     res.setHeader('X-Checksum-SHA256', latest.sha256);
+    res.setHeader('X-Package-Name', latest.packageName || 'in.govcareer.app');
+    res.setHeader('X-Version-Code', String(latest.versionCode));
+    res.setHeader('X-Min-Sdk-Version', String(latest.minSdkVersion || 26));
     res.setHeader('ETag', `"${latest.sha256}"`);
     res.setHeader('Cache-Control', 'no-store');
   };
@@ -698,8 +800,8 @@ export function registerPlatformRoutes(app: express.Express, opts: PlatformApiOp
     res.status(200).end();
   });
 
-  app.get('/api/app/download/latest', async (req, res) => {
-    const resolved = await resolveDownloadableApk();
+  const handleDownloadApk = async (req: express.Request, res: express.Response, releaseId?: string): Promise<void> => {
+    const resolved = await resolveDownloadableApk(releaseId);
     if (!resolved.ok) {
       res.status(resolved.status).json({ error: resolved.error });
       return;
@@ -755,6 +857,19 @@ export function registerPlatformRoutes(app: express.Express, opts: PlatformApiOp
     });
 
     stream.pipe(res);
+  };
+
+  app.get('/api/app/download/latest', (req, res) => {
+    void handleDownloadApk(req, res);
+  });
+
+  app.get('/api/app/download/release/:id', (req, res) => {
+    const id = String(req.params.id || '').trim();
+    if (!/^[a-zA-Z0-9_-]{1,128}$/.test(id)) {
+      res.status(400).json({ error: 'Invalid release ID.' });
+      return;
+    }
+    void handleDownloadApk(req, res, id);
   });
 
   // =========================================================================
@@ -763,7 +878,10 @@ export function registerPlatformRoutes(app: express.Express, opts: PlatformApiOp
   const respondFirestoreError = (res: express.Response, err: unknown, fallback: string): void => {
     if (err instanceof FirestoreRestError) {
       const httpStatus = err.status === 403 ? 403 : err.status === 404 ? 404 : 502;
-      res.status(httpStatus).json({ error: err.message });
+      res.status(httpStatus).json({
+        error: err.message,
+        ...(err.diagnostics ? { diagnostics: err.diagnostics } : {}),
+      });
       return;
     }
     res.status(502).json({ error: err instanceof Error ? err.message : fallback });
@@ -778,9 +896,77 @@ export function registerPlatformRoutes(app: express.Express, opts: PlatformApiOp
     const status = getApkStorageStatus();
     res.json({
       ...status,
+      firebaseProjectId: projectId,
+      firestoreDatabaseId: databaseId,
+      hasServiceAccountCreds: hasServiceAccountCreds(),
       downloadCountPersistence: hasServiceAccountCreds() ? 'firestore' : 'memory_only',
       firestoreAuthMode: hasServiceAccountCreds() ? 'service_account' : 'verified_user_token',
     });
+  });
+
+  app.get('/api/admin/releases/reconcile', requireAdmin, async (req, res) => {
+    const auth = getCaller(req);
+    if (!auth.isSuperAdmin) {
+      res.status(403).json({ error: 'Only authorised Super Administrators may inspect release storage consistency.' });
+      return;
+    }
+    try {
+      const { result: fsReleases } = await runWithPrivilegedFirestoreAuth(
+        projectId,
+        databaseId,
+        auth.token,
+        'list appReleases (reconcile)',
+        (token) => listCollectionStrict(projectId, databaseId, 'appReleases', token, 5000)
+      );
+      const storedObjects = await listStoredApkKeys();
+      const storageInfo = getApkStorageStatus();
+
+      const referencedKeys = new Set<string>();
+      const versionCodeGroups = new Map<string, string[]>();
+      const missingBinaries: Array<{ id: string; versionName: string; versionCode: number; fileName: string; storageBackend?: string }> = [];
+
+      for (const row of fsReleases) {
+        const rel = row as unknown as AndroidAppRelease;
+        if (!rel.id) continue;
+        if (rel.storageKey) referencedKeys.add(rel.storageKey);
+        referencedKeys.add(rel.fileName);
+        const groupKey = `${rel.packageName || 'in.govcareer.app'}:${rel.versionCode}`;
+        const list = versionCodeGroups.get(groupKey) || [];
+        list.push(rel.id);
+        versionCodeGroups.set(groupKey, list);
+
+        const head = await headApkBinary(rel.fileName, rel.storageBackend, rel.storageKey);
+        if (head.exists && head.storageKey) {
+          referencedKeys.add(head.storageKey);
+        } else {
+          missingBinaries.push({
+            id: rel.id,
+            versionName: rel.versionName,
+            versionCode: rel.versionCode,
+            fileName: rel.fileName,
+            storageBackend: rel.storageBackend,
+          });
+        }
+      }
+
+      const orphanedBinaries = storedObjects.filter((obj) => !referencedKeys.has(obj.storageKey));
+      const duplicateVersionCodes = Array.from(versionCodeGroups.entries())
+        .filter(([, ids]) => ids.length > 1)
+        .map(([key, releaseIds]) => ({ key, releaseIds }));
+
+      res.setHeader('Cache-Control', 'no-store');
+      res.json({
+        storageInfo,
+        totalRecords: fsReleases.length,
+        totalStoredObjects: storedObjects.length,
+        missingBinaries,
+        orphanedBinaries,
+        duplicateVersionCodes,
+        pendingRecoveryArtifacts,
+      });
+    } catch (err) {
+      respondFirestoreError(res, err, 'Unable to run release storage consistency check.');
+    }
   });
 
   app.get('/api/admin/releases', requireAdmin, async (req, res) => {
@@ -792,17 +978,26 @@ export function registerPlatformRoutes(app: express.Express, opts: PlatformApiOp
       return;
     }
     try {
-      const fsAuth = await resolvePrivilegedFirestoreToken(auth.token);
-      const fsReleases = await listCollectionStrict(projectId, databaseId, 'appReleases', fsAuth.token);
+      const { result: fsReleases, mode: fsAuthMode } = await runWithPrivilegedFirestoreAuth(
+        projectId,
+        databaseId,
+        auth.token,
+        'list appReleases',
+        (token) => listCollectionStrict(projectId, databaseId, 'appReleases', token, 5000)
+      );
       const storageInfo = getApkStorageStatus();
 
       // Reconcile cache strictly with authoritative Firestore records
       const seenIds = new Set<string>();
       const rawItems: AndroidAppRelease[] = [];
+      const versionCounts = new Map<string, number>();
+
       for (const r of fsReleases) {
         const rel = r as unknown as AndroidAppRelease;
         if (!rel.id) continue;
         seenIds.add(rel.id);
+        const key = `${rel.packageName || 'in.govcareer.app'}:${rel.versionCode}`;
+        versionCounts.set(key, (versionCounts.get(key) || 0) + 1);
         const existing = releaseCache.get(rel.id);
         const merged: AndroidAppRelease = {
           ...rel,
@@ -817,25 +1012,79 @@ export function registerPlatformRoutes(app: express.Express, opts: PlatformApiOp
 
       rawItems.sort(compareReleaseNewest);
 
-      // Verify actual binary existence for each release honestly
+      // Compute status counts across ALL records before filtering/paginating
+      const statusCounts: Record<string, number> = { all: rawItems.length };
+      for (const rel of rawItems) {
+        statusCounts[rel.status] = (statusCounts[rel.status] || 0) + 1;
+      }
+
+      // Filter by status if requested
+      const statusFilter = String(req.query.status || 'all').trim();
+      const filtered =
+        statusFilter && statusFilter !== 'all'
+          ? rawItems.filter((rel) => rel.status === statusFilter)
+          : rawItems;
+
+      // Pagination (defaults high so callers without params receive full history up to 100 per page)
+      const page = Math.max(1, Number.parseInt(String(req.query.page || '1'), 10) || 1);
+      const requestedSize = Number.parseInt(String(req.query.pageSize || '100'), 10) || 100;
+      const pageSize = Math.min(200, Math.max(1, requestedSize));
+      const total = filtered.length;
+      const totalPages = Math.max(1, Math.ceil(total / pageSize));
+      const safePage = Math.min(page, totalPages);
+      const slice = filtered.slice((safePage - 1) * pageSize, safePage * pageSize);
+
+      // Verify actual binary existence for each returned release honestly
       const items = await Promise.all(
-        rawItems.map(async (rel) => {
+        slice.map(async (rel) => {
           const head = await headApkBinary(rel.fileName, rel.storageBackend, rel.storageKey);
+          const dupKey = `${rel.packageName || 'in.govcareer.app'}:${rel.versionCode}`;
           return {
             ...rel,
             binaryPresent: head.exists,
             storageBackend: head.backend || rel.storageBackend || storageInfo.backend,
+            hasDuplicateVersionCode: (versionCounts.get(dupKey) || 0) > 1,
           };
         })
       );
 
+      // Compute authoritative latest published release separately from paginated history
+      const publishedSorted = rawItems.filter((r) => r.status === 'published').sort(compareReleaseNewest);
+      let latestPublished: AndroidAppRelease | null = null;
+      if (publishedSorted.length > 0) {
+        const lp = publishedSorted[0];
+        const lpHead = await headApkBinary(lp.fileName, lp.storageBackend, lp.storageKey);
+        latestPublished = {
+          ...lp,
+          binaryPresent: lpHead.exists,
+          storageBackend: lpHead.backend || lp.storageBackend || storageInfo.backend,
+        };
+      }
+
+      const duplicateVersionCodes = Array.from(versionCounts.entries())
+        .filter(([, count]) => count > 1)
+        .map(([key, count]) => ({ key, count }));
+
       res.setHeader('Cache-Control', 'no-store');
       res.json({
         items,
+        latestPublished,
+        total,
+        totalAll: rawItems.length,
+        page: safePage,
+        pageSize,
+        totalPages,
+        hasMore: safePage < totalPages,
+        statusCounts,
+        duplicateVersionCodes,
+        pendingRecoveryArtifacts,
         websiteVersion: WEBSITE_VERSION,
         storageConfigured: storageInfo.durable || storageInfo.backend === 'disk',
         storageInfo,
-        firestoreAuthMode: fsAuth.mode,
+        firebaseProjectId: projectId,
+        firestoreDatabaseId: databaseId,
+        hasServiceAccountCreds: hasServiceAccountCreds(),
+        firestoreAuthMode: fsAuthMode,
       });
     } catch (err) {
       respondFirestoreError(res, err, 'Unable to load Android release history from Firestore.');
@@ -877,12 +1126,46 @@ export function registerPlatformRoutes(app: express.Express, opts: PlatformApiOp
       }
 
       const sha256 = crypto.createHash('sha256').update(buf).digest('hex');
-      const releaseId = `rel-v${meta.versionCode}-${Date.now()}`;
+
+      // Enforce duplicate versionCode guard BEFORE writing any binary to storage
+      try {
+        const listed = await runWithPrivilegedFirestoreAuth(
+          projectId,
+          databaseId,
+          auth.token,
+          'list appReleases (duplicate guard)',
+          (token) => listCollectionStrict(projectId, databaseId, 'appReleases', token, 5000)
+        );
+        const existingReleases = listed.result;
+        const duplicate = existingReleases.find((row) => {
+          const r = row as unknown as AndroidAppRelease;
+          return (
+            (r.packageName || 'in.govcareer.app') === meta.packageName &&
+            Number(r.versionCode) === meta.versionCode
+          );
+        }) as unknown as AndroidAppRelease | undefined;
+        if (duplicate) {
+          res.status(409).json({
+            error: `Duplicate versionCode ${meta.versionCode}: release ${duplicate.id} (v${duplicate.versionName}, status: ${duplicate.status}) already exists for ${meta.packageName}. Increment versionCode (for example, ${meta.versionCode + 1}) to upload a new version, or use Restore Missing Binary on ${duplicate.id} to re-attach the original signed APK.`,
+            existingReleaseId: duplicate.id,
+            existingStatus: duplicate.status,
+          });
+          return;
+        }
+      } catch (err) {
+        respondFirestoreError(res, err, 'Unable to verify versionCode uniqueness against Firestore.');
+        return;
+      }
+
+      const releaseId = `rel-v${meta.versionCode}-${Date.now()}-${crypto.randomBytes(3).toString('hex')}`;
       const fileName = `GovCareer-${meta.versionCode}-${sha256.slice(0, 8)}.apk`;
 
       let stored: Awaited<ReturnType<typeof storeApkBinary>>;
       try {
-        stored = await storeApkBinary(fileName, buf, sha256);
+        stored = await storeApkBinary(fileName, buf, sha256, {
+          releaseId,
+          allowOverwrite: false,
+        });
       } catch (err) {
         res.status(500).json({
           error: err instanceof Error ? err.message : 'Unable to write APK to durable storage.',
@@ -896,6 +1179,7 @@ export function registerPlatformRoutes(app: express.Express, opts: PlatformApiOp
         versionName: meta.versionName,
         versionCode: meta.versionCode,
         minSupportedVersionCode: meta.minSupportedVersionCode,
+        minSdkVersion: meta.minSdkVersion,
         isMandatory: meta.isMandatory,
         supportedAndroid: meta.supportedAndroid,
         releaseNotes: meta.releaseNotes,
@@ -904,7 +1188,7 @@ export function registerPlatformRoutes(app: express.Express, opts: PlatformApiOp
         fileName,
         signingVerified: Boolean(meta.signingCertSha256.trim()),
         signingCertSha256: meta.signingCertSha256.trim(),
-        status: 'pending_approval',
+        status: meta.initialStatus,
         downloadCount: 0,
         storageBackend: stored.backend,
         storageKey: stored.storageKey,
@@ -913,8 +1197,13 @@ export function registerPlatformRoutes(app: express.Express, opts: PlatformApiOp
       };
 
       try {
-        const fsAuth = await resolvePrivilegedFirestoreToken(auth.token);
-        await commitWrites(projectId, databaseId, fsAuth.token, [
+        await runWithPrivilegedFirestoreAuth(
+          projectId,
+          databaseId,
+          auth.token,
+          `create appReleases/${releaseId}`,
+          (token) =>
+            commitWrites(projectId, databaseId, token, [
           {
             update: {
               name: docName(projectId, databaseId, `appReleases/${releaseId}`),
@@ -924,6 +1213,7 @@ export function registerPlatformRoutes(app: express.Express, opts: PlatformApiOp
                 versionName: encVal(release.versionName),
                 versionCode: encVal(release.versionCode),
                 minSupportedVersionCode: encVal(release.minSupportedVersionCode),
+                minSdkVersion: encVal(release.minSdkVersion || 26),
                 isMandatory: encVal(release.isMandatory),
                 supportedAndroid: encVal(release.supportedAndroid),
                 releaseNotes: encVal(release.releaseNotes),
@@ -932,7 +1222,7 @@ export function registerPlatformRoutes(app: express.Express, opts: PlatformApiOp
                 fileName: encVal(release.fileName),
                 signingVerified: encVal(release.signingVerified),
                 signingCertSha256: encVal(release.signingCertSha256 || ''),
-                status: encVal('pending_approval'),
+                status: encVal(release.status),
                 downloadCount: encVal(0),
                 storageBackend: encVal(stored.backend),
                 storageKey: encVal(stored.storageKey),
@@ -945,7 +1235,8 @@ export function registerPlatformRoutes(app: express.Express, opts: PlatformApiOp
               { fieldPath: 'updatedAt', setToServerValue: 'REQUEST_TIME' },
             ],
           },
-        ]);
+        ])
+        );
         releaseCache.set(releaseId, release);
         await writeAudit(
           projectId,
@@ -954,12 +1245,133 @@ export function registerPlatformRoutes(app: express.Express, opts: PlatformApiOp
           'APK_UPLOAD',
           'appReleases',
           releaseId,
-          `Uploaded APK v${meta.versionName} (${meta.versionCode}) to ${stored.backend}, SHA-256 ${sha256.slice(0, 12)}…`
+          `Uploaded APK v${meta.versionName} (${meta.versionCode}) as ${release.status} to ${stored.backend}:${stored.storageKey}, SHA-256 ${sha256.slice(0, 12)}…`
         );
         res.status(201).json({ ok: true, release, storageInfo: getApkStorageStatus() });
       } catch (err) {
-        await deleteApkBinary(stored.backend, stored.storageKey);
-        respondFirestoreError(res, err, 'Unable to save release metadata.');
+        // NEVER delete an already-stored APK on database failure — preserve it for reconciliation/recovery
+        const message = err instanceof Error ? err.message : 'Unable to save release metadata.';
+        pendingRecoveryArtifacts.push({
+          releaseId,
+          versionName: meta.versionName,
+          versionCode: meta.versionCode,
+          sha256,
+          storageBackend: stored.backend,
+          storageKey: stored.storageKey,
+          error: message,
+          at: new Date().toISOString(),
+        });
+        const httpStatus = err instanceof FirestoreRestError && err.status === 403 ? 403 : 502;
+        res.status(httpStatus).json({
+          error: `APK binary was preserved safely at ${stored.backend}:${stored.storageKey}, but saving Firestore metadata failed: ${message}. Run Storage Consistency Check in Admin Console to reconcile.`,
+          recoveryStorageBackend: stored.backend,
+          recoveryStorageKey: stored.storageKey,
+          recoveryReleaseId: releaseId,
+        });
+      }
+    }
+  );
+
+  app.post(
+    '/api/admin/releases/:id/restore-binary',
+    requireAdmin,
+    express.raw({
+      type: ['application/octet-stream', 'application/vnd.android.package-archive'],
+      limit: '120mb',
+    }),
+    async (req, res) => {
+      const auth = getCaller(req);
+      if (!auth.isSuperAdmin) {
+        res.status(403).json({ error: 'Only authorised Super Administrators may restore missing APK binaries.' });
+        return;
+      }
+      const id = String(req.params.id || '').trim();
+      if (!/^[a-zA-Z0-9_-]{1,128}$/.test(id)) {
+        res.status(400).json({ error: 'Invalid release ID.' });
+        return;
+      }
+      const buf = Buffer.isBuffer(req.body) ? req.body : Buffer.alloc(0);
+      const archiveCheck = isValidApkArchive(buf);
+      if (!archiveCheck.valid) {
+        res.status(400).json({
+          error: `Invalid APK file: ${archiveCheck.reason || 'Uploaded binary must be a valid Android APK archive.'}`,
+        });
+        return;
+      }
+
+      try {
+        const { result: existingDoc } = await runWithPrivilegedFirestoreAuth(
+          projectId,
+          databaseId,
+          auth.token,
+          `get appReleases/${id} (restore-binary)`,
+          (token) => getFirestoreDocStrict(projectId, databaseId, `appReleases/${id}`, token)
+        );
+        if (!existingDoc) {
+          res.status(404).json({ error: 'Release record not found.' });
+          return;
+        }
+        const release = existingDoc as unknown as AndroidAppRelease;
+        const sha256 = crypto.createHash('sha256').update(buf).digest('hex');
+        if (release.sha256 && sha256.toLowerCase() !== release.sha256.toLowerCase()) {
+          res.status(400).json({
+            error: `SHA-256 mismatch: uploaded APK (${sha256.slice(0, 12)}…) does not match release ${id} (${release.sha256.slice(0, 12)}…). Restore blocked to keep release metadata truthful.`,
+          });
+          return;
+        }
+        if (release.fileSizeBytes && buf.byteLength !== release.fileSizeBytes) {
+          res.status(400).json({
+            error: `File size mismatch: uploaded APK (${buf.byteLength} bytes) does not match release ${id} (${release.fileSizeBytes} bytes).`,
+          });
+          return;
+        }
+
+        const stored = await storeApkBinary(release.fileName, buf, sha256, {
+          releaseId: id,
+          allowOverwrite: false,
+        });
+
+        await runWithPrivilegedFirestoreAuth(
+          projectId,
+          databaseId,
+          auth.token,
+          `update appReleases/${id} (restore-binary)`,
+          (token) =>
+            commitWrites(projectId, databaseId, token, [
+              {
+                update: {
+                  name: docName(projectId, databaseId, `appReleases/${id}`),
+                  fields: {
+                    storageBackend: encVal(stored.backend),
+                    storageKey: encVal(stored.storageKey),
+                  },
+                },
+                updateMask: { fieldPaths: ['storageBackend', 'storageKey'] },
+                updateTransforms: [{ fieldPath: 'updatedAt', setToServerValue: 'REQUEST_TIME' }],
+              },
+            ])
+        );
+
+        const updated: AndroidAppRelease = {
+          ...release,
+          storageBackend: stored.backend,
+          storageKey: stored.storageKey,
+          binaryPresent: true,
+        };
+        releaseCache.set(id, updated);
+        await refreshPublicCaches(projectId, databaseId, true);
+        await writeAudit(
+          projectId,
+          databaseId,
+          auth,
+          'APK_RESTORE_BINARY',
+          'appReleases',
+          id,
+          `Restored verified APK binary for v${release.versionName} (${release.versionCode}) to ${stored.backend}:${stored.storageKey}`
+        );
+        res.json({ ok: true, release: updated });
+      } catch (err) {
+        respondFirestoreError(res, err, 'Unable to restore APK binary.');
       }
     }
   );
@@ -989,8 +1401,13 @@ export function registerPlatformRoutes(app: express.Express, opts: PlatformApiOp
     }
 
     try {
-      const fsAuth = await resolvePrivilegedFirestoreToken(auth.token);
-      const existingDoc = await getFirestoreDocStrict(projectId, databaseId, `appReleases/${id}`, fsAuth.token);
+      const { result: existingDoc } = await runWithPrivilegedFirestoreAuth(
+        projectId,
+        databaseId,
+        auth.token,
+        `get appReleases/${id} (policy)`,
+        (token) => getFirestoreDocStrict(projectId, databaseId, `appReleases/${id}`, token)
+      );
       if (!existingDoc) {
         res.status(404).json({ error: 'Release record not found.' });
         return;
@@ -1003,19 +1420,26 @@ export function registerPlatformRoutes(app: express.Express, opts: PlatformApiOp
         return;
       }
 
-      await commitWrites(projectId, databaseId, fsAuth.token, [
-        {
-          update: {
-            name: docName(projectId, databaseId, `appReleases/${id}`),
-            fields: {
-              minSupportedVersionCode: encVal(parsed.data.minSupportedVersionCode),
-              isMandatory: encVal(parsed.data.isMandatory),
+      await runWithPrivilegedFirestoreAuth(
+        projectId,
+        databaseId,
+        auth.token,
+        `update appReleases/${id} (policy)`,
+        (token) =>
+          commitWrites(projectId, databaseId, token, [
+            {
+              update: {
+                name: docName(projectId, databaseId, `appReleases/${id}`),
+                fields: {
+                  minSupportedVersionCode: encVal(parsed.data.minSupportedVersionCode),
+                  isMandatory: encVal(parsed.data.isMandatory),
+                },
+              },
+              updateMask: { fieldPaths: ['minSupportedVersionCode', 'isMandatory'] },
+              updateTransforms: [{ fieldPath: 'updatedAt', setToServerValue: 'REQUEST_TIME' }],
             },
-          },
-          updateMask: { fieldPaths: ['minSupportedVersionCode', 'isMandatory'] },
-          updateTransforms: [{ fieldPath: 'updatedAt', setToServerValue: 'REQUEST_TIME' }],
-        },
-      ]);
+          ])
+      );
 
       const updated: AndroidAppRelease = {
         ...release,
@@ -1043,22 +1467,30 @@ export function registerPlatformRoutes(app: express.Express, opts: PlatformApiOp
     const auth = getCaller(req);
     if (!auth.isSuperAdmin) {
       res.status(403).json({
-        error: 'Only authorised Super Administrators may approve, reject, publish, or roll back releases.',
+        error: 'Only authorised Super Administrators may submit, approve, reject, publish, withdraw, or roll back releases.',
       });
       return;
     }
     const id = String(req.params.id || '').trim();
     const action = String(req.params.action || '').trim();
-    if (!/^[a-zA-Z0-9_-]{1,128}$/.test(id) || !['approve', 'reject', 'publish', 'rollback'].includes(action)) {
+    if (
+      !/^[a-zA-Z0-9_-]{1,128}$/.test(id) ||
+      !['submit', 'approve', 'reject', 'publish', 'withdraw', 'rollback'].includes(action)
+    ) {
       res.status(400).json({ error: 'Invalid release ID or action.' });
       return;
     }
 
-    let fsAuth: { token: string; mode: 'service_account' | 'verified_user_token' };
     let existingDoc: Record<string, unknown> | null;
     try {
-      fsAuth = await resolvePrivilegedFirestoreToken(auth.token);
-      existingDoc = await getFirestoreDocStrict(projectId, databaseId, `appReleases/${id}`, fsAuth.token);
+      const fetched = await runWithPrivilegedFirestoreAuth(
+        projectId,
+        databaseId,
+        auth.token,
+        `get appReleases/${id} (${action})`,
+        (token) => getFirestoreDocStrict(projectId, databaseId, `appReleases/${id}`, token)
+      );
+      existingDoc = fetched.result;
     } catch (err) {
       respondFirestoreError(res, err, 'Unable to read release record.');
       return;
@@ -1075,9 +1507,16 @@ export function registerPlatformRoutes(app: express.Express, opts: PlatformApiOp
     let verifiedStorageBackend = release.storageBackend;
     let verifiedStorageKey = release.storageKey;
 
-    if (action === 'approve') {
-      if (release.status !== 'pending_approval' && release.status !== 'rejected') {
-        res.status(400).json({ error: 'Only pending or rejected releases can be approved.' });
+    if (action === 'submit') {
+      if (release.status !== 'draft' && release.status !== 'rejected') {
+        res.status(400).json({ error: 'Only draft or rejected releases can be submitted for approval.' });
+        return;
+      }
+      nextStatus = 'pending_approval';
+      patchFields.status = encVal('pending_approval');
+    } else if (action === 'approve') {
+      if (release.status !== 'draft' && release.status !== 'pending_approval' && release.status !== 'rejected') {
+        res.status(400).json({ error: 'Only draft, pending, or rejected releases can be approved.' });
         return;
       }
       nextStatus = 'approved';
@@ -1085,8 +1524,8 @@ export function registerPlatformRoutes(app: express.Express, opts: PlatformApiOp
       patchFields.approvedBy = encVal(auth.email);
       maskPaths.push('approvedBy');
     } else if (action === 'reject') {
-      if (release.status !== 'pending_approval' && release.status !== 'approved') {
-        res.status(400).json({ error: 'Only pending or approved (unpublished) releases can be rejected.' });
+      if (release.status !== 'draft' && release.status !== 'pending_approval' && release.status !== 'approved') {
+        res.status(400).json({ error: 'Only draft, pending, or approved (unpublished) releases can be rejected.' });
         return;
       }
       nextStatus = 'rejected';
@@ -1094,7 +1533,7 @@ export function registerPlatformRoutes(app: express.Express, opts: PlatformApiOp
       patchFields.rejectedBy = encVal(auth.email);
       maskPaths.push('rejectedBy');
     } else if (action === 'publish') {
-      if (release.status !== 'approved' && release.status !== 'rolled_back') {
+      if (release.status !== 'approved' && release.status !== 'withdrawn' && release.status !== 'rolled_back') {
         res.status(400).json({ error: 'Approve the release before publishing.' });
         return;
       }
@@ -1102,13 +1541,13 @@ export function registerPlatformRoutes(app: express.Express, opts: PlatformApiOp
         const verified = await verifyStoredApkSha256(release.fileName, release.storageBackend, release.storageKey);
         if (!verified) {
           res.status(400).json({
-            error: 'APK binary missing from durable storage. Re-upload the signed APK before publishing.',
+            error: 'APK binary missing from durable storage. Use Restore Missing Binary before publishing.',
           });
           return;
         }
         if (release.fileSizeBytes && verified.sizeBytes !== release.fileSizeBytes) {
           res.status(400).json({
-            error: 'Stored APK file size does not match uploaded release metadata. Re-upload before publishing.',
+            error: 'Stored APK file size does not match uploaded release metadata. Restore the original binary before publishing.',
           });
           return;
         }
@@ -1131,6 +1570,21 @@ export function registerPlatformRoutes(app: express.Express, opts: PlatformApiOp
       patchFields.storageBackend = encVal(verifiedStorageBackend || 'disk');
       patchFields.storageKey = encVal(verifiedStorageKey || release.fileName);
       maskPaths.push('publishedBy', 'publishedAt', 'storageBackend', 'storageKey');
+    } else if (action === 'withdraw') {
+      if (
+        release.status !== 'published' &&
+        release.status !== 'approved' &&
+        release.status !== 'pending_approval' &&
+        release.status !== 'draft'
+      ) {
+        res.status(400).json({ error: 'This release is already withdrawn or archived.' });
+        return;
+      }
+      nextStatus = 'withdrawn';
+      patchFields.status = encVal('withdrawn');
+      patchFields.withdrawnBy = encVal(auth.email);
+      patchFields.withdrawnAt = encVal(nowIso);
+      maskPaths.push('withdrawnBy', 'withdrawnAt');
     } else if (action === 'rollback') {
       nextStatus = 'rolled_back';
       patchFields.status = encVal('rolled_back');
@@ -1149,16 +1603,34 @@ export function registerPlatformRoutes(app: express.Express, opts: PlatformApiOp
 
     const archivedIds: string[] = [];
     if (action === 'publish') {
-      // Query authoritative Firestore for ALL currently published releases so duplicates are archived
-      // even after server restarts (never rely solely on volatile in-memory cache).
-      const currentlyPublished = await runEqualityQueryChecked(
-        projectId,
-        databaseId,
-        'appReleases',
-        'status',
-        { stringValue: 'published' },
-        fsAuth.token
-      );
+      // Transition previous published releases to 'archived' (never delete their metadata or APK binaries)
+      let currentlyPublished: { ok: boolean; status: number; items: Record<string, unknown>[]; error?: string };
+      try {
+        const queried = await runWithPrivilegedFirestoreAuth(
+          projectId,
+          databaseId,
+          auth.token,
+          'query published appReleases (publish)',
+          async (token) => {
+            const qr = await runEqualityQueryChecked(
+              projectId,
+              databaseId,
+              'appReleases',
+              'status',
+              { stringValue: 'published' },
+              token
+            );
+            if (!qr.ok && qr.status === 403) {
+              throw new FirestoreRestError(403, qr.error || 'Firestore query forbidden (403).');
+            }
+            return qr;
+          }
+        );
+        currentlyPublished = queried.result;
+      } catch (err) {
+        respondFirestoreError(res, err, 'Unable to verify previously published releases before publishing.');
+        return;
+      }
       const otherIds = new Set<string>();
       for (const row of currentlyPublished.items) {
         const otherId = String(row.id || '');
@@ -1181,7 +1653,13 @@ export function registerPlatformRoutes(app: express.Express, opts: PlatformApiOp
     }
 
     try {
-      await commitWrites(projectId, databaseId, fsAuth.token, writes);
+      await runWithPrivilegedFirestoreAuth(
+        projectId,
+        databaseId,
+        auth.token,
+        `update appReleases/${id} (${action})`,
+        (token) => commitWrites(projectId, databaseId, token, writes)
+      );
       for (const otherId of archivedIds) {
         const cached = releaseCache.get(otherId);
         if (cached) releaseCache.set(otherId, { ...cached, status: 'archived' });
@@ -1193,6 +1671,7 @@ export function registerPlatformRoutes(app: express.Express, opts: PlatformApiOp
         ...(verifiedStorageKey ? { storageKey: verifiedStorageKey } : {}),
         ...(action === 'approve' ? { approvedBy: auth.email } : {}),
         ...(action === 'reject' ? { rejectedBy: auth.email } : {}),
+        ...(action === 'withdraw' ? { withdrawnBy: auth.email, withdrawnAt: nowIso } : {}),
         ...(action === 'publish' ? { publishedBy: auth.email, publishedAt: nowIso, binaryPresent: true } : {}),
       };
       releaseCache.set(id, updated);
@@ -1204,7 +1683,7 @@ export function registerPlatformRoutes(app: express.Express, opts: PlatformApiOp
         `APK_${action.toUpperCase()}`,
         'appReleases',
         id,
-        `${action} APK v${release.versionName} (${release.versionCode})${archivedIds.length ? `; archived ${archivedIds.length} previous release(s)` : ''}`
+        `${action} APK v${release.versionName} (${release.versionCode})${archivedIds.length ? `; preserved & archived ${archivedIds.length} previous release(s)` : ''}`
       );
       res.json({ ok: true, release: updated, archivedPrevious: archivedIds });
     } catch (err) {

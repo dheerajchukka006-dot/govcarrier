@@ -396,13 +396,16 @@ service cloud.firestore {
         && data.fileName is string && data.fileName.size() >= 4 && data.fileName.size() <= 160
         && data.signingVerified is bool
         && isOptionalString(data, 'signingCertSha256', 96)
-        && data.status in ['pending_approval', 'approved', 'published', 'rejected', 'rolled_back', 'archived']
+        && isOptionalNumber(data, 'minSdkVersion', 1, 100)
+        && data.status in ['draft', 'pending_approval', 'approved', 'published', 'rejected', 'withdrawn', 'rolled_back', 'archived']
         && isOptionalNumber(data, 'downloadCount', 0, 100000000)
         && (!('storageBackend' in data) || data.storageBackend in ['s3', 'gcs', 'disk'])
         && isOptionalString(data, 'storageKey', 300)
         && data.uploadedBy is string && data.uploadedBy.size() <= 180
         && isOptionalString(data, 'approvedBy', 180)
         && isOptionalString(data, 'rejectedBy', 180)
+        && isOptionalString(data, 'withdrawnBy', 180)
+        && isOptionalString(data, 'withdrawnAt', 40)
         && isOptionalString(data, 'publishedBy', 180)
         && isOptionalString(data, 'publishedAt', 40)
         && data.createdAt is timestamp
@@ -773,7 +776,7 @@ service cloud.firestore {
       allow create: if isValidId(releaseId) && isSuperAdmin()
         && isValidAppRelease(incoming())
         && incoming().id == releaseId
-        && incoming().status == 'pending_approval'
+        && incoming().status in ['draft', 'pending_approval']
         && incoming().createdAt == request.time
         && incoming().updatedAt == request.time;
       allow update: if isValidId(releaseId) && isSuperAdmin()
